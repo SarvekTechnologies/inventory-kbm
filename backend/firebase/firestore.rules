@@ -1,0 +1,84 @@
+rules_version = '2';
+
+// KBM Inventory — Firestore Security Rules
+//
+// Principles
+//  1. Default deny. Anything not matched below is inaccessible.
+//  2. The browser NEVER writes. Every write to business data goes through
+//     server Route Handlers using the Admin SDK (which bypasses these rules)
+//     after verifying the session, role and permission. No `allow write`
+//     exists anywhere in this file, so staff cannot change stock, slips or
+//     master data by calling Firebase APIs directly.
+//  3. Reads require an ACTIVE member: a valid `role` custom claim AND an
+//     active users/{uid} profile whose role matches the claim. Checking the
+//     profile means deactivation takes effect immediately, not when the
+//     user's ID token expires (up to 1 hour). Cost: one document read per
+//     request, cached for the rest of the evaluation.
+//
+// The server-side permission matrix lives in lib/permissions/index.ts.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function claimedRole() {
+      return request.auth.token.get('role', '');
+    }
+
+    function profilePath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function isMember() {
+      return signedIn()
+        && claimedRole() in ['admin', 'staff']
+        && exists(profilePath())
+        && get(profilePath()).data.get('active', false) == true
+        && get(profilePath()).data.get('role', '') == claimedRole();
+    }
+
+    function isAdmin() {
+      return isMember() && claimedRole() == 'admin';
+    }
+
+    // ── Identity ─────────────────────────────────────────────────────────
+    match /users/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow read: if isAdmin();
+    }
+
+    // ── Master data & inventory (all members) ────────────────────────────
+    match /companies/{id}     { allow read: if isMember(); }
+    match /categories/{id}    { allow read: if isMember(); }
+    match /sizes/{id}         { allow read: if isMember(); }
+    match /godowns/{id}       { allow read: if isMember(); }
+    match /batches/{id}       { allow read: if isMember(); }
+    match /products/{id}      { allow read: if isMember(); }
+    match /stockBalances/{id} { allow read: if isMember(); }
+    match /settings/{id}      { allow read: if isMember(); }
+
+    // ── Loading slips ────────────────────────────────────────────────────
+    // Staff see only their own slips; list queries must filter
+    // `where('staffId', '==', uid)` or they are rejected.
+    match /loadingSlips/{slipId} {
+      allow read: if isAdmin()
+        || (isMember() && resource.data.staffId == request.auth.uid);
+    }
+
+    // ── Admin-only read models ───────────────────────────────────────────
+    match /stockMovements/{id} { allow read: if isAdmin(); }
+    match /transfers/{id}      { allow read: if isAdmin(); }
+    match /adjustments/{id}    { allow read: if isAdmin(); }
+    match /auditLogs/{id}      { allow read: if isAdmin(); }
+    match /stats/{id}          { allow read: if isAdmin(); }
+    match /dailyStats/{id}     { allow read: if isAdmin(); }
+    match /imports/{id}        { allow read: if isAdmin(); }
+    match /stockReceipts/{id}  { allow read: if isAdmin(); }
+
+    // counters, productCodes, batchCodes, uniqueKeys: server-only, no client access
+    // (covered by default deny).
+  }
+}

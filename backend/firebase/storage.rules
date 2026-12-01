@@ -1,0 +1,45 @@
+rules_version = '2';
+
+// KBM Inventory — Cloud Storage Security Rules
+//
+// Only product images live in Storage, at products/{productId}/{fileName}.
+// Members (admin/staff role claim) may read; only admins may upload or
+// delete, and uploads must be a JPEG/PNG/WebP image under 5 MB.
+//
+// Notes
+//  - These rules check the role claim only (not the Firestore profile), so
+//    a deactivated user keeps access until their ID token expires (≤ 1 h).
+//    Accounts are disabled and tokens revoked on deactivation (Phase 8).
+//  - Download URLs from getDownloadURL() carry a token and bypass these
+//    rules by design; treat product images as non-confidential.
+//  - Firestore image metadata (url, storagePath) is written by the server.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function claimedRole() {
+      return request.auth != null ? request.auth.token.get('role', '') : '';
+    }
+
+    function isMember() {
+      return claimedRole() in ['admin', 'staff'];
+    }
+
+    function isAdmin() {
+      return claimedRole() == 'admin';
+    }
+
+    function isValidImageUpload(fileName) {
+      return request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)')
+        && fileName.matches('[A-Za-z0-9._-]{1,100}');
+    }
+
+    match /products/{productId}/{fileName} {
+      allow read: if isMember();
+      allow create, update: if isAdmin() && isValidImageUpload(fileName);
+      allow delete: if isAdmin();
+    }
+  }
+}
