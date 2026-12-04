@@ -9,13 +9,13 @@ import { createPortal } from "react-dom";
 import type { Role } from "@/shared/roles";
 import { cn } from "@/frontend/lib/cn";
 import { NAV } from "@/frontend/components/layout/nav";
-import { usePendingSlipCount } from "@/frontend/queries/slips";
+import { usePendingSlipCountQuery } from "@/frontend/queries/pending-slips";
 
 function PendingSlipsBadge() {
-  const count = usePendingSlipCount(true);
+  const count = usePendingSlipCountQuery(true).data;
   if (!count) return null;
   return (
-    <span className="tabular rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground" aria-label={` awaiting review`}>
+    <span className="tabular rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground" aria-label={`${count} awaiting review`}>
       {count >= 100 ? "99+" : count}
     </span>
   );

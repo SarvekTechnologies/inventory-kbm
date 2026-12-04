@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 /**
  * Security headers for every response. The CSP is deliberately limited to
- * directives that can't break Next.js or the Firebase SDKs (no script-src
+ * directives that can't break Next.js or Supabase (no script-src
  * nonce scheme): it blocks framing (clickjacking), plugins, <base> hijacking
  * and cross-site form posts.
  */

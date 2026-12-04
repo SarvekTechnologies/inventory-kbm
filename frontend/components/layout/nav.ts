@@ -9,12 +9,13 @@ import {
   FilePlus2,
   House,
   Layers,
-  Package,
+  PackagePlus,
   Ruler,
   ScrollText,
   SlidersHorizontal,
   UserRound,
   Users,
+  Upload,
   Warehouse,
   type LucideIcon,
 } from "lucide-react";
@@ -33,71 +34,44 @@ export interface NavSection {
   items: NavItem[];
 }
 
-/** Only pages that exist are listed; later phases add their own entries. */
+/** Plain words, few entries. Staff see exactly four sections. */
 export const NAV: Record<Role, NavSection[]> = {
   admin: [
     {
       items: [
         { href: "/admin", label: "Dashboard", icon: House },
-        {
-          href: "/admin/slips",
-          label: "Loading slips",
-          icon: ClipboardList,
-          badge: "pendingSlips",
-        },
-        {
-          href: "/admin/slips/new",
-          label: "New loading slip",
-          icon: FilePlus2,
-        },
-
         { href: "/admin/inventory", label: "Inventory", icon: Boxes },
-        { href: "/admin/reports", label: "Reports", icon: BarChart3 },
-      ],
-    },
-    {
-      title: "Catalogue",
-      items: [
-        { href: "/admin/inventory", label: "Inventory", icon: Boxes },
-        { href: "/admin/products", label: "Products", icon: Package },
-        {
-          href: "/admin/imports",
-          label: "Import from Excel",
-          icon: FileSpreadsheet,
-        },
+        { href: "/admin/slips", label: "Loading slips", icon: ClipboardList, badge: "pendingSlips" },
+        { href: "/admin/slips/new", label: "Create slip", icon: FilePlus2 },
+        { href: "/admin/slips/upload", label: "Upload slip", icon: Upload },
       ],
     },
     {
       title: "Stock",
       items: [
-        { href: "/admin/ledger", label: "Ledger", icon: BookOpenText },
-        {
-          href: "/admin/stock/transfers",
-          label: "Transfers",
-          icon: ArrowLeftRight,
-        },
-        {
-          href: "/admin/stock/adjustments",
-          label: "Adjustments",
-          icon: SlidersHorizontal,
-        },
+        { href: "/admin/inventory/add", label: "Add products & stock", icon: FileSpreadsheet },
+        { href: "/admin/stock/receive", label: "Receive stock", icon: PackagePlus },
+        { href: "/admin/stock/transfers", label: "Move stock", icon: ArrowLeftRight },
+        { href: "/admin/stock/adjustments", label: "Correct a count", icon: SlidersHorizontal },
+        { href: "/admin/ledger", label: "Stock history", icon: BookOpenText },
+        { href: "/admin/reports", label: "Reports & Excel", icon: BarChart3 },
       ],
     },
     {
-      title: "Master data",
+      title: "Lists",
       items: [
         { href: "/admin/companies", label: "Companies", icon: Building2 },
-        { href: "/admin/categories", label: "Categories", icon: Layers },
         { href: "/admin/sizes", label: "Sizes", icon: Ruler },
         { href: "/admin/godowns", label: "Godowns", icon: Warehouse },
+        { href: "/admin/categories", label: "Categories", icon: Layers },
       ],
     },
     {
       title: "People",
       items: [
-        { href: "/admin/staff", label: "Staff", icon: Users },
-        { href: "/admin/audit", label: "Audit log", icon: ScrollText },
-        { href: "/admin/profile", label: "My profile", icon: UserRound },
+        { href: "/admin/staff", label: "Staff logins", icon: Users },
+        { href: "/admin/audit", label: "Activity log", icon: ScrollText },
+        { href: "/admin/profile", label: "My account", icon: UserRound },
       ],
     },
   ],
@@ -105,18 +79,13 @@ export const NAV: Record<Role, NavSection[]> = {
     {
       items: [
         { href: "/staff/inventory", label: "Inventory", icon: Boxes },
-        {
-          href: "/staff/slips/new",
-          label: "New loading slip",
-          icon: FilePlus2,
-        },
-        {
-          href: "/staff/slips",
-          label: "My loading slips",
-          icon: ClipboardList,
-        },
-        { href: "/staff/profile", label: "Profile", icon: UserRound },
+        { href: "/staff/slips/new", label: "Create slip", icon: FilePlus2 },
+        { href: "/staff/slips/upload", label: "Upload slip", icon: Upload },
+        { href: "/staff/slips", label: "My slips", icon: ClipboardList },
       ],
+    },
+    {
+      items: [{ href: "/staff/profile", label: "My account", icon: UserRound }],
     },
   ],
 };

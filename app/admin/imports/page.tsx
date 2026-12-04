@@ -1,13 +1,6 @@
-import type { Metadata } from "next";
-import { ImportWizard } from "@/frontend/components/excel/import-wizard";
-import { RequirePermission } from "@/frontend/components/layout/require-permission";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Import products" };
-
+/** The Excel import now lives on "Add products & stock". */
 export default function Page() {
-  return (
-    <RequirePermission permission="excel.import">
-      <ImportWizard />
-    </RequirePermission>
-  );
+  redirect("/admin/inventory/add");
 }

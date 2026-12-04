@@ -1,13 +1,6 @@
-import type { Metadata } from "next";
-import { RequirePermission } from "@/frontend/components/layout/require-permission";
-import { ProductList } from "@/frontend/components/products/product-list";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Products" };
-
+/** Products are browsed company-first on the inventory page. */
 export default function Page() {
-  return (
-    <RequirePermission permission="products.manage">
-      <ProductList />
-    </RequirePermission>
-  );
+  redirect("/admin/inventory");
 }

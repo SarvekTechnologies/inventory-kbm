@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * "Last synced" bookkeeping for offline mode: when a Firestore read comes
+ * "Last synced" bookkeeping for offline mode: when a database read comes
  * from the SERVER (not the local cache), we record the time. The offline
  * banner shows it so cached data is never mistaken for live stock.
  */

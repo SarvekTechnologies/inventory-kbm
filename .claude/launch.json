@@ -1,22 +1,10 @@
-﻿{
+{
   "version": "0.0.1",
   "configurations": [
     {
       "name": "next-dev",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
-      "port": 3000
-    },
-    {
-      "name": "next-dev-emulator",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev:emulator"],
-      "port": 3000
-    },
-    {
-      "name": "next-start-emulator",
-      "runtimeExecutable": "node",
-      "runtimeArgs": ["scripts/emulator-env.mjs", "npx", "next", "start"],
       "port": 3000
     }
   ]

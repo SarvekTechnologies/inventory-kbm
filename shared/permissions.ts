@@ -4,7 +4,7 @@ import type { Role } from "@/shared/roles";
  * Single source of truth for WHO may do WHAT on the server.
  * Shared with the client only to hide controls — the server always re-checks.
  *
- * Firestore/Storage Security Rules mirror the read side of this matrix;
+ * Supabase Row Level Security and database functions enforce the same rules;
  * every write to business data happens server-side through `withAuth()`.
  */
 export const PERMISSIONS = {

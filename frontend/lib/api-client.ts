@@ -1,6 +1,3 @@
-import { getToken } from "firebase/app-check";
-import { getClientFirebase } from "@/frontend/lib/firebase";
-
 /** Browser-side fetch for our own /api routes. */
 
 export class ApiClientError extends Error {
@@ -16,22 +13,9 @@ export class ApiClientError extends Error {
   }
 }
 
-const APP_CHECK_HEADER = "X-Firebase-AppCheck";
-
-async function appCheckHeader(): Promise<Record<string, string>> {
-  const { appCheck } = getClientFirebase();
-  if (!appCheck) return {};
-  try {
-    const { token } = await getToken(appCheck, false);
-    return { [APP_CHECK_HEADER]: token };
-  } catch {
-    return {}; // the server decides whether a missing token is acceptable
-  }
-}
-
 /**
- * JSON request to an internal API route: attaches the App Check token,
- * sends cookies (same-origin), and turns error bodies into ApiClientError.
+ * JSON request to an internal API route: sends cookies (same-origin) and
+ * turns error bodies into ApiClientError.
  * Never retried automatically — callers decide.
  */
 export async function apiFetch<T>(
@@ -42,7 +26,7 @@ export async function apiFetch<T>(
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     throw new ApiClientError(0, "offline", "You're offline. Reconnect to save changes.");
   }
-  const headers: Record<string, string> = { ...(await appCheckHeader()) };
+  const headers: Record<string, string> = {};
   if (init.body !== undefined) headers["Content-Type"] = "application/json";
 
   let response: Response;

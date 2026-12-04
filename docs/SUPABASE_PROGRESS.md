@@ -1,0 +1,161 @@
+# Supabase rework — progress log
+
+| Phase | Scope | Status |
+|---|---|---|
+| 1 | Audit of the existing app | ✅ Done — [SUPABASE_AUDIT.md](SUPABASE_AUDIT.md) |
+| 2 | Database plan | ✅ Approved — [SUPABASE_SCHEMA_PLAN.md](SUPABASE_SCHEMA_PLAN.md) |
+| 3 | Supabase CLI setup, migrations, types | ✅ Done — 9 migrations pushed to the cloud |
+| 4 | Inventory upload (+ Supabase sign-in, master data) | ✅ Done, browser-tested as admin |
+| 5 | Company-first inventory fetching | ✅ Done, browser-tested as admin |
+| 6 | Loading slips (create, upload, review, finalize, undo) | ✅ Done, browser-tested as admin |
+| 7 | Security, staff logins, Firebase removed | ✅ Done, browser-tested as admin and staff |
+| 8 | Simpler UI (bigger controls, plain words, 4 staff sections) | ✅ Done |
+| 9 | Tests, docs, deployment notes | ✅ Done |
+
+## Phase 3 — Supabase CLI setup (2026-12-04)
+
+- Supabase CLI `3.2.0` is a dev dependency (`npx supabase …`). `supabase init` created `supabase/config.toml`, with sign-up off and realtime, edge functions and analytics off.
+- The project is linked to cloud project `huzslokhcvhfwolnofna` ("SarvekTechnologies's Project", ap-southeast-1, Postgres 17). A read-only check found it **empty**: no tables, buckets, users or migration history.
+- 8 additive migrations in `supabase/migrations/`, following the approved plan. `supabase/seed.sql` is for local development only and is never pushed (a dry run confirms `seeds: []`).
+- **Docker isn't used for now.** `npm run db:test` applies all migrations and the seed to PGlite (real PostgreSQL 17 running in Node) with small stand-ins for Supabase's `auth` and `storage` schemas and a pgTAP shim. It then runs `supabase/tests/database/*.sql`. The same test files run unchanged under `supabase test db` once Docker is available.
+- Result: **96/96 assertions pass.** The first run found a real security gap: new functions, including internal ones such as `_apply_stock`, were executable by any role because of PostgreSQL's built-in `EXECUTE TO PUBLIC` default. Fixed with a global default-privilege revoke plus an explicit `revoke` on every function in migrations 6–7, then re-tested.
+- **Not covered without Docker:** two admins finalizing at exactly the same moment, which needs two real connections. The row lock plus status check is designed to handle it, and a second finalize in sequence is tested. Real Supabase Auth and Storage behaviour will be tested against the cloud project in later phases.
+- **Pushed (approved 2026-12-04):** migrations 1–8 were applied to the cloud project. Read-only checks afterwards found 13 tables, RLS on all of them, 37 policies, and the buckets `product-images` (public) and `slip-uploads` (private). `anon` can't read products or call `create_slip`, and `authenticated` can't call `_apply_stock`.
+- `shared/database.types.ts` is generated from the cloud schema (`npx supabase gen types typescript --linked --schema public`). Typecheck passes.
+- `supabase db lint` reported warnings only: some helper functions were labelled STABLE/IMMUTABLE but can raise errors. **Migration 9** relabels them VOLATILE. It passes `npm run db:test` (96/96) and was pushed after approval. A re-lint shows only the `v_seen` warning left. A warning about the `v_seen '{}'` array is a false positive.
+
+## Phase 4 — Inventory upload (2026-12-04)
+
+**Foundations moved to Supabase first** (nothing can be saved without them):
+- **Sign-in now uses Supabase Auth.** The browser signs in with email and password, and the session is kept in cookies shared with the server (`@supabase/ssr` 0.12.7, `@supabase/supabase-js` 2.119.2).
+  - `proxy.ts` refreshes the session and redirects signed-out visitors to the login page.
+  - `backend/auth/supabase-session.ts` reads the role and the active flag from `profiles` on every request, never from the token.
+  - `withAuth` passes a user-scoped Supabase client to route handlers.
+  - Firebase App Check and the Firebase session-cookie route were removed.
+- `npm run create-user -- --email … --name … --role admin` now creates Supabase logins.
+- **Companies, sizes, categories and godowns** read and write Supabase directly. RLS lets only admins write. Sizes are written as `2x2`. Godowns keep a name and an address.
+- The admin nav badge counts submitted slips with a single count query (no live listener, no polling). The duplicate "Inventory" menu item was removed.
+
+**Add products & stock** (`/admin/inventory/add`; `/admin/imports` redirects here):
+- **Type tile codes:** choose company, size, godown, unit and low-stock alert **once**, then type only tile code and quantity per row. Each row can have its own unit and an optional photo. Pasting several lines copied from Excel adds one row per line.
+- **Upload Excel / CSV:** `.xlsx` or `.csv`, read in the browser. Columns are recognised by common names (e.g. "Design No", "Qty", "UOM"). Empty cells use the choices on screen, so a file can contain just *Tile code* and *Quantity*. One file can contain many companies and sizes. A ready-to-fill template is available to download. "Create new companies and sizes" is optional and off by default.
+- **Check before saving:** every row is shown with "Will be added", "Add to stock", "Already exists" or "Needs fixing", and a plain-English reason. Problems are shown first. Existing tile codes are looked up with small two-column queries per company; the whole inventory is never loaded.
+- **Duplicates:** the same company and tile code twice in one upload is flagged, ignoring case and spaces. For tile codes that already exist, the admin chooses "Leave it unchanged" (the default) or "Add the quantity to its stock". The database function checks again on save.
+- **Saving:** valid rows go to `import_products`, 500 rows per call, each row independent. A summary shows how many were added, how many got stock, how many were skipped, and the failures with reasons. If a later chunk fails, the message says exactly how many rows were saved.
+- **Photos:** resized in the browser to WebP (1200 px plus a 320 px thumbnail) and uploaded to the `product-images` bucket. Only the path is saved in `products.image_path`.
+
+**Tests:** 20 new unit tests (`shared/inventory-upload.test.ts`) cover units, quantities, sizes, every validation message, duplicates within a file and against existing products, CSV quoting, header mapping and pasted lines. Results: unit tests 124/124, database tests 96/96, typecheck and lint clean, production build OK.
+
+**Not yet checked in the browser against the cloud:** that needs an admin login in the Supabase project.
+
+**Known gap until later phases:** screens not yet moved (inventory list, products, slips, ledger, dashboard, staff, profile) still read Firebase and won't load with Supabase sign-in. They are rebuilt in Phases 5–8.
+## Phases 5–9 (2026-12-04, approved together)
+
+**Login by username.** `admin` signs in as just `admin`; Supabase stores it as `admin@kbm.local`. Email logins still work. `npm run create-user -- --username admin --name "Admin" --role admin` (password from `USER_PASSWORD`, or generated and shown once).
+
+**Phase 5: company-first inventory** (`/admin/inventory`, `/staff/inventory`)
+- Step 1 lists the companies (one small, cached query). A "find a tile code in every company" box sits on top.
+- Step 2 shows that company's tiles **10 at a time** with **Load more**.
+  - Paging uses keyset paging on `(tile_code_norm, id)`, which matches `products_company_list_idx`.
+  - Filters: tile code (contains, trigram index), size, unit, low stock only, and "no longer sold" (admin only).
+  - Filters live in the URL, so Back and reload keep them.
+- **Stock per godown loads only when a tile is opened.**
+- Admin product page `/admin/products/[id]`:
+  - edit details, change the photo, receive stock, correct a count, move stock between godowns;
+  - recent stock changes (10, then "Show more");
+  - delete, which only works if the tile has no history.
+- `/admin/stock/receive`, `/transfers`, `/adjustments`: find a tile, then do the action.
+- `/admin/products` and `/admin/products/new` redirect to the new pages.
+
+**Phase 6: loading slips**
+- Staff menu: **Inventory, Create slip, Upload slip, My slips** (own slips from the last 2 days; RLS enforces this, the query also filters it).
+- Create slip: add tiles with a finder, then choose a godown and quantity for each. A Sq. Ft. tile that has a pieces conversion can be entered in pieces. Checks show plain messages per line. "Send to admin" or "Save as draft".
+- Upload slip: take a photo or choose a photo/PDF (10 MB max), uploaded to the private `slip-uploads/<user id>/` folder. The admin opens it through a 5-minute signed link and types in the tiles.
+- Admin:
+  - tabs: Waiting / Drafts / Finalized / All;
+  - actions: edit, finalize, reject (with reason), cancel, undo a finalized slip (with reason).
+- Finalize shows every shortage at once. Nothing is deducted unless every line has enough stock (`finalize_slip`).
+- Each change sends the slip's `version`, so a stale screen gets "changed by someone else" instead of acting twice.
+- Fixed from the earlier code: the staff "new slip" page was opening in admin mode.
+
+**Phase 7: security and staff logins**
+- **Migration 10** (additive, pushed after `--dry-run`):
+  - gives `service_role` table privileges (migration 5's broad revoke had removed Supabase's defaults, so the server could not save profiles);
+  - adds `company_stock_summary()` (security invoker, so RLS applies; anon can't run it).
+  - Read-only check afterwards: service role can update profiles and insert audit rows; anon can't run the summary.
+- Staff logins (`/admin/staff`) go through `/api/staff` using the service-role key on the server only. You can create (username or email), edit, deactivate, reactivate and reset passwords.
+  - Deactivating bans the login. Every request also re-checks `profiles.active`.
+  - Admins can't deactivate themselves or remove their own admin role.
+  - Changes are written to `audit_logs`.
+- My account: change your own password. The current password is checked first.
+- **Firebase removed:**
+  - removed: SDKs, Admin SDK, emulator scripts, rules, indexes, `firebase.json`, `apphosting.yaml`, the old API routes and services, and Firebase integration tests;
+  - packages uninstalled: `firebase`, `firebase-admin`, `firebase-tools`, `@firebase/rules-unit-testing`;
+  - `.env.example` is Supabase-only (it had the old Firebase web config in it).
+- Found and fixed: `.env.local` held a **masked** secret key (the CLI hides it unless `--reveal`). The full key was written straight into the gitignored file without printing it, then checked (HTTP 200).
+
+**Kept modules, loaded only when opened:**
+- Dashboard: 4 counts with `head: true`, so no rows are downloaded, plus waiting slips, low stock and stock by company.
+- Reports: stock by company, and Excel download built in the browser, 1,000 rows per request, at most 20,000.
+- Stock history (ledger): filters for tile, godown, kind and dates; 25 per page.
+- Activity log: 25 per page.
+- Master data, transfers, adjustments, slip undo.
+- Offline: pages are cached by the service worker (cache version bumped to `kbm-v3`). Data already loaded stays visible. Writes are never queued.
+
+**Phase 8: simpler UI**
+- Default buttons, inputs and selects are bigger (44 px, base text). Main actions are 48 px.
+- Plain labels, e.g. "Correct a count", "Move stock", "Waiting for admin", "Undone".
+- The admin menu is grouped: Stock / Lists / People.
+
+**Phase 9: tests and docs**
+- Unit tests 82/82 (new: `shared/catalog.test.ts`, `shared/slips.test.ts`). Database tests 100/100, including 4 new ones for migration 10. Typecheck and lint clean. `next build` OK (37 routes).
+- Every new PostgREST query shape was checked against the cloud project with the server key; the tables are empty, so this checks only that the queries are valid. All 10 pass.
+- Browser, signed out: login shows "Username or email"; protected pages redirect to `/login?next=…`; no console errors.
+- README rewritten for Supabase. The old Firebase docs are marked historical.
+- **Deployment:** any Node 22 host (`npm run build && npm start`) with the three env vars. Docker comes later, as agreed.
+
+## Signed-in browser run as `admin` (2026-12-04)
+
+All rows use TEST data (see "Test data left behind" below).
+
+| Area | Checked | Result |
+|---|---|---|
+| Dashboard | Counts, waiting slips, low stock, company table | ✅ no console errors |
+| Lists | Add a company; a duplicate is refused; size "2 X 4" saved as "2x4"; godowns A and B | ✅ |
+| Add products & stock | Typed: 2 new tiles; a duplicate row and 2.5 pieces are flagged; "add to stock" mode | ✅ |
+| Inventory | Company first, totals per godown, low-stock badge, search kept in the URL | ✅ |
+| Product page | Receive, move (refused when short, then OK), correct a count, edit details, delete refused (has history) | ✅ |
+| Receive / Move / Correct pages | Tile finder → form; refused move shows "5 available, 50 needed" | ✅ |
+| Loading slip | Create (vehicle normalised), finalize refused with the shortage list, edit, finalize, stock checked in the DB, undo restores stock | ✅ |
+| Upload slip | Photo uploaded to Storage, shown through a signed URL, rejected with a reason | ✅ |
+| Slip list | Tabs: Waiting / Drafts / Finalized / All | ✅ |
+| Staff logins | List shows the admin ("You") | ✅ (no staff account created: needs your OK) |
+| Reports | Company totals (173 pieces = 150 + 23); Excel export builds a valid .xlsx | ✅ |
+| Stock history | Every change with the balance after it; godown and kind filters | ✅ balances add up |
+| Activity log | Every action recorded; group filter | ✅ |
+| My account | Name, username, role, change-password form | ✅ (password not changed) |
+
+Fixed during the run:
+- Stock history called typed-in stock "Excel upload" with the note "Excel import". It now says "Added (Add products & stock)" with no note.
+- Database messages showed "10.000 available". Trailing zeros are now trimmed (`trimDecimals`, with tests).
+- The Receive and Move stock pages had the browser-tab title "Godown transfers".
+
+After the fixes: typecheck, lint, unit tests 85/85, database tests 100/100, `next build` OK.
+
+## Signed-in browser run as staff `staff1` (2026-12-04)
+
+The login was created from Staff logins with a generated password. It is kept in the git-ignored `.env.test-logins.local`.
+
+| Area | Checked | Result |
+|---|---|---|
+| Menu | Inventory, Create slip, Upload slip, My slips, My account | ✅ |
+| Inventory | Company list; "find a tile code in every company"; stock per godown | ✅ |
+| Create slip | "Add to a new slip" prefills the tile; sent as LS-20261204-0003, "Waiting for admin"; only "Cancel slip" offered | ✅ |
+| Upload slip | Photo uploaded by staff (LS-20261204-0004), shown through a signed URL | ✅ |
+| My slips | Shows only this person's slips, not the admin's | ✅ |
+| Admin pages | `/admin/staff`, `/admin/slips/…` send staff back to their Inventory | ✅ |
+| Database, called directly with the staff session | receive/adjust stock and finalize: "Only an administrator can do this."; add a company: refused by RLS; change a product: 0 rows changed; change stock directly: no permission; stock history and activity log: 0 rows | ✅ refused |
+
+**Not browser-tested:** product photo upload through the file picker, and uploading a real Excel/CSV file (the parsing is unit-tested).
+
+**Test data left behind:** company TEST Atom, size 2x4, TEST Godown A and B, tiles TA-101 and TA-102, slips LS-20261204-0001 (undone), LS-20261204-0002 (rejected), LS-20261204-0003 and -0004 (from staff, waiting for admin), two test images in `slip-uploads`, and the staff login `staff1`. Kept on purpose for checking by hand; do not delete without approval. Tiles with history can only be marked "No longer sold"; ledger rows can't be deleted.

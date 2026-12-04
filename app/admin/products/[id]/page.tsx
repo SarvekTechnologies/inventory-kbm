@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { RequirePermission } from "@/frontend/components/layout/require-permission";
-import { ProductEditor } from "@/frontend/components/products/product-editor";
+import { ProductPage } from "@/frontend/components/products/product-page";
 
 export const metadata: Metadata = { title: "Product" };
 
@@ -14,5 +14,5 @@ export default function Page({ params }: PageProps<"/admin/products/[id]">) {
 
 async function Editor({ params }: { params: PageProps<"/admin/products/[id]">["params"] }) {
   const { id } = await params;
-  return <ProductEditor id={id} />;
+  return <ProductPage id={id} />;
 }

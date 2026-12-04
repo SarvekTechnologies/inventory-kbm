@@ -1,151 +1,79 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import {
-  collection,
-  doc,
-  getCountFromServer,
-  getDoc,
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  where,
-  type Query,
-  type Timestamp,
-} from "firebase/firestore";
-import { getClientFirebase } from "@/frontend/lib/firebase";
-import { toProduct } from "@/frontend/queries/products";
-import { toSlip } from "@/frontend/queries/slips";
-import { businessDateKey } from "@/shared/stock";
-import type { Unit } from "@/shared/units";
+import { toClientError, unwrap } from "@/frontend/lib/db-errors";
+import { getSupabase } from "@/frontend/lib/supabase";
 
 /**
- * Dashboard reads — all small: count() aggregations (no documents
- * downloaded), one stats document, ≤ 31 daily documents, short "recent"
- * lists. Nothing scans the stock collections.
+ * Admin dashboard numbers. Each is a count (`head: true`, no rows sent)
+ * or one small aggregate, fetched only when the dashboard is open.
  */
 
-async function db() {
-  const fb = getClientFirebase();
-  await fb.auth.authStateReady();
-  return fb.db;
+function countOf(res: { count: number | null; error: { code?: string; message: string } | null }): number {
+  if (res.error) throw toClientError(res.error);
+  return res.count ?? 0;
 }
 
-export type UnitTotals = Partial<Record<Unit, number>>;
-
-export interface StockStats {
-  total: UnitTotals;
-  byGodown: Record<string, UnitTotals>;
-  byCategory: Record<string, UnitTotals>;
+/** Midnight today in India, as an ISO timestamp. */
+function startOfTodayIST(): string {
+  const now = new Date();
+  const ist = new Date(now.getTime() + 330 * 60_000);
+  ist.setUTCHours(0, 0, 0, 0);
+  return new Date(ist.getTime() - 330 * 60_000).toISOString();
 }
 
-export interface DailyStat {
-  dateKey: string;
-  in: UnitTotals;
-  out: UnitTotals;
-  byType: Record<string, UnitTotals>;
-  finalizedSlips: number;
-  reversedSlips: number;
-}
-
-export function lastNDays(n: number, end = businessDateKey()): string[] {
-  const [y, m, d] = end.split("-").map(Number);
-  const days: string[] = [];
-  for (let i = n - 1; i >= 0; i--) {
-    const dt = new Date(Date.UTC(y!, m! - 1, d! - i));
-    days.push(dt.toISOString().slice(0, 10));
-  }
-  return days;
+export interface DashboardCounts {
+  products: number;
+  lowStock: number;
+  waitingSlips: number;
+  finalizedToday: number;
 }
 
 export function useDashboardCounts() {
   return useQuery({
     queryKey: ["dashboard", "counts"],
-    queryFn: async () => {
-      const f = await db();
-      const count = async (q: Query) => (await getCountFromServer(q)).data().count;
-      const today = businessDateKey();
-      const [activeProducts, lowStock, activeStaff, todayStats] = await Promise.all([
-        count(query(collection(f, "products"), where("status", "==", "active"))),
-        count(query(collection(f, "products"), where("status", "==", "active"), where("lowStock", "==", true))),
-        count(query(collection(f, "users"), where("role", "==", "staff"), where("active", "==", true))),
-        getDoc(doc(f, "dailyStats", today)),
+    staleTime: 60_000,
+    queryFn: async (): Promise<DashboardCounts> => {
+      const today = startOfTodayIST();
+      const sb = getSupabase();
+      const head = { count: "exact", head: true } as const;
+      const [products, lowStock, waitingSlips, finalizedToday] = await Promise.all([
+        sb.from("products").select("id", head).eq("active", true),
+        sb.from("products").select("id", head).eq("active", true).eq("is_low_stock", true),
+        sb.from("loading_slips").select("id", head).eq("status", "submitted"),
+        sb.from("loading_slips").select("id", head).eq("status", "finalized").gte("finalized_at", today),
       ]);
-      return { activeProducts, lowStock, activeStaff, finalizedToday: Number(todayStats.get("finalizedSlips") ?? 0) };
-    },
-    staleTime: 15_000,
-  });
-}
-
-export function useStockStats() {
-  return useQuery({
-    queryKey: ["dashboard", "stock"],
-    queryFn: async () => {
-      const snap = await getDoc(doc(await db(), "stats", "stock"));
-      const d = snap.data() ?? {};
-      return { total: d.total ?? {}, byGodown: d.byGodown ?? {}, byCategory: d.byCategory ?? {} } as StockStats;
+      return {
+        products: countOf(products),
+        lowStock: countOf(lowStock),
+        waitingSlips: countOf(waitingSlips),
+        finalizedToday: countOf(finalizedToday),
+      };
     },
   });
 }
 
-export function useDailyStats(from: string, to: string) {
-  return useQuery({
-    queryKey: ["dashboard", "daily", from, to],
-    queryFn: async () => {
-      const snap = await getDocs(
-        query(collection(await db(), "dailyStats"), where("dateKey", ">=", from), where("dateKey", "<=", to), orderBy("dateKey"), limit(400)),
-      );
-      return new Map(
-        snap.docs.map((d) => {
-          const x = d.data();
-          return [
-            String(x.dateKey),
-            { dateKey: String(x.dateKey), in: x.in ?? {}, out: x.out ?? {}, byType: x.byType ?? {}, finalizedSlips: x.finalizedSlips ?? 0, reversedSlips: x.reversedSlips ?? 0 } as DailyStat,
-          ];
-        }),
-      );
-    },
-  });
+export interface CompanySummary {
+  companyId: string;
+  companyName: string;
+  products: number;
+  lowStock: number;
+  totalPieces: number;
+  totalSqft: number;
 }
 
-export function useLowStockProducts(n = 8) {
+export function useCompanySummary() {
   return useQuery({
-    queryKey: ["dashboard", "low", n],
-    queryFn: async () => {
-      const snap = await getDocs(
-        query(collection(await db(), "products"), where("status", "==", "active"), where("lowStock", "==", true), orderBy("tileCodeNorm"), limit(n)),
-      );
-      return snap.docs.map(toProduct);
-    },
-  });
-}
-
-export function useRecentSlips(n = 6) {
-  return useQuery({
-    queryKey: ["dashboard", "slips", n],
-    queryFn: async () => {
-      const snap = await getDocs(query(collection(await db(), "loadingSlips"), orderBy("createdAt", "desc"), limit(n)));
-      return snap.docs.map(toSlip);
-    },
-  });
-}
-
-export function useRecentMovements(n = 6) {
-  return useQuery({
-    queryKey: ["dashboard", "moves", n],
-    queryFn: async () => {
-      const snap = await getDocs(query(collection(await db(), "stockMovements"), orderBy("dateKey", "desc"), orderBy("createdAt", "desc"), limit(n)));
-      return snap.docs.map((d) => ({
-        id: d.id,
-        type: d.get("type") as string,
-        productName: d.get("productName") as string,
-        godownName: d.get("godownName") as string,
-        qtyMilli: d.get("qtyMilli") as number,
-        unit: (d.get("unitsSnapshot.primary") ?? "box") as Unit,
-        by: d.get("performedByName") as string,
-        at: (d.get("createdAt") as Timestamp | undefined)?.toMillis?.() ?? null,
-      }));
-    },
+    queryKey: ["dashboard", "company-summary"],
+    staleTime: 60_000,
+    queryFn: async (): Promise<CompanySummary[]> =>
+      unwrap(await getSupabase().rpc("company_stock_summary")).map((r) => ({
+        companyId: r.company_id,
+        companyName: r.company_name,
+        products: Number(r.products),
+        lowStock: Number(r.low_stock),
+        totalPieces: Number(r.total_pieces),
+        totalSqft: Number(r.total_sqft),
+      })),
   });
 }

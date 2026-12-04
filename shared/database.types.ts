@@ -1,0 +1,954 @@
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
+
+export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "17.1"
+  }
+  public: {
+    Tables: {
+      app_settings: {
+        Row: {
+          key: string
+          updated_at: string
+          value: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          key: string
+          updated_at?: string
+          value: NonNullable<Json>
+        }
+        Update: {
+          key?: string
+          updated_at?: string
+          value?: NonNullable<Json>
+        }
+        Relationships: []
+      }
+      audit_logs: {
+        Row: {
+          action: string
+          actor_id: string | null
+          changes: Json | null
+          created_at: string
+          entity_id: string | null
+          entity_type: string
+          id: number
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor_id?: string | null
+          changes?: Json | null
+          created_at?: string
+          entity_id?: string | null
+          entity_type: string
+          id?: never
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          changes?: Json | null
+          created_at?: string
+          entity_id?: string | null
+          entity_type?: string
+          id?: never
+        }
+        Relationships: [
+          {
+            foreignKeyName: "audit_logs_actor_id_fkey"
+            columns: ["actor_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      categories: {
+        Row: {
+          active: boolean
+          created_at: string
+          id: string
+          name: string
+          name_norm: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          name: string
+          name_norm?: never
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          name?: string
+          name_norm?: never
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      companies: {
+        Row: {
+          active: boolean
+          created_at: string
+          id: string
+          name: string
+          name_norm: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          name: string
+          name_norm?: never
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          name?: string
+          name_norm?: never
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      godowns: {
+        Row: {
+          active: boolean
+          address: string | null
+          created_at: string
+          id: string
+          name: string
+          name_norm: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          address?: string | null
+          created_at?: string
+          id?: string
+          name: string
+          name_norm?: never
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          address?: string | null
+          created_at?: string
+          id?: string
+          name?: string
+          name_norm?: never
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      loading_slip_items: {
+        Row: {
+          godown_id: string
+          id: number
+          line_no: number
+          product_id: string
+          qty: number
+          qty_stock_unit: number | null
+          slip_id: string
+          unit: Database["public"]["Enums"]["stock_unit"]
+        }
+        ComputedFields: never
+        Insert: {
+          godown_id: string
+          id?: never
+          line_no: number
+          product_id: string
+          qty: number
+          qty_stock_unit?: number | null
+          slip_id: string
+          unit: Database["public"]["Enums"]["stock_unit"]
+        }
+        Update: {
+          godown_id?: string
+          id?: never
+          line_no?: number
+          product_id?: string
+          qty?: number
+          qty_stock_unit?: number | null
+          slip_id?: string
+          unit?: Database["public"]["Enums"]["stock_unit"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loading_slip_items_godown_id_fkey"
+            columns: ["godown_id"]
+            isOneToOne: false
+            referencedRelation: "godowns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loading_slip_items_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loading_slip_items_slip_id_fkey"
+            columns: ["slip_id"]
+            isOneToOne: false
+            referencedRelation: "loading_slips"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      loading_slips: {
+        Row: {
+          attachment_path: string | null
+          attachment_type: string | null
+          cancelled_at: string | null
+          created_at: string
+          created_by: string
+          customer_name: string | null
+          finalized_at: string | null
+          finalized_by: string | null
+          id: string
+          notes: string | null
+          rejected_at: string | null
+          rejected_by: string | null
+          rejected_reason: string | null
+          reversed_at: string | null
+          reversed_by: string | null
+          reversed_reason: string | null
+          slip_no: string
+          source: Database["public"]["Enums"]["slip_source"]
+          status: Database["public"]["Enums"]["slip_status"]
+          submitted_at: string | null
+          updated_at: string
+          vehicle_no: string | null
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          attachment_path?: string | null
+          attachment_type?: string | null
+          cancelled_at?: string | null
+          created_at?: string
+          created_by: string
+          customer_name?: string | null
+          finalized_at?: string | null
+          finalized_by?: string | null
+          id?: string
+          notes?: string | null
+          rejected_at?: string | null
+          rejected_by?: string | null
+          rejected_reason?: string | null
+          reversed_at?: string | null
+          reversed_by?: string | null
+          reversed_reason?: string | null
+          slip_no: string
+          source?: Database["public"]["Enums"]["slip_source"]
+          status?: Database["public"]["Enums"]["slip_status"]
+          submitted_at?: string | null
+          updated_at?: string
+          vehicle_no?: string | null
+          version?: number
+        }
+        Update: {
+          attachment_path?: string | null
+          attachment_type?: string | null
+          cancelled_at?: string | null
+          created_at?: string
+          created_by?: string
+          customer_name?: string | null
+          finalized_at?: string | null
+          finalized_by?: string | null
+          id?: string
+          notes?: string | null
+          rejected_at?: string | null
+          rejected_by?: string | null
+          rejected_reason?: string | null
+          reversed_at?: string | null
+          reversed_by?: string | null
+          reversed_reason?: string | null
+          slip_no?: string
+          source?: Database["public"]["Enums"]["slip_source"]
+          status?: Database["public"]["Enums"]["slip_status"]
+          submitted_at?: string | null
+          updated_at?: string
+          vehicle_no?: string | null
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loading_slips_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loading_slips_finalized_by_fkey"
+            columns: ["finalized_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loading_slips_rejected_by_fkey"
+            columns: ["rejected_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loading_slips_reversed_by_fkey"
+            columns: ["reversed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      products: {
+        Row: {
+          active: boolean
+          category_id: string | null
+          company_id: string
+          created_at: string
+          id: string
+          image_path: string | null
+          is_low_stock: boolean | null
+          low_stock_threshold: number
+          size_id: string
+          sqft_per_piece: number | null
+          stock_unit: Database["public"]["Enums"]["stock_unit"]
+          tile_code: string
+          tile_code_norm: string | null
+          total_qty: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          category_id?: string | null
+          company_id: string
+          created_at?: string
+          id?: string
+          image_path?: string | null
+          is_low_stock?: never
+          low_stock_threshold?: number
+          size_id: string
+          sqft_per_piece?: number | null
+          stock_unit?: Database["public"]["Enums"]["stock_unit"]
+          tile_code: string
+          tile_code_norm?: never
+          total_qty?: number
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          category_id?: string | null
+          company_id?: string
+          created_at?: string
+          id?: string
+          image_path?: string | null
+          is_low_stock?: never
+          low_stock_threshold?: number
+          size_id?: string
+          sqft_per_piece?: number | null
+          stock_unit?: Database["public"]["Enums"]["stock_unit"]
+          tile_code?: string
+          tile_code_norm?: never
+          total_qty?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "products_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "products_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "products_size_id_fkey"
+            columns: ["size_id"]
+            isOneToOne: false
+            referencedRelation: "sizes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles: {
+        Row: {
+          active: boolean
+          created_at: string
+          full_name: string
+          id: string
+          phone: string | null
+          role: Database["public"]["Enums"]["app_role"]
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          created_at?: string
+          full_name: string
+          id: string
+          phone?: string | null
+          role?: Database["public"]["Enums"]["app_role"]
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          full_name?: string
+          id?: string
+          phone?: string | null
+          role?: Database["public"]["Enums"]["app_role"]
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      sizes: {
+        Row: {
+          active: boolean
+          created_at: string
+          id: string
+          label: string
+          label_norm: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          label: string
+          label_norm?: never
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          label?: string
+          label_norm?: never
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      slip_counters: {
+        Row: {
+          day: string
+          last_no: number
+        }
+        ComputedFields: never
+        Insert: {
+          day: string
+          last_no: number
+        }
+        Update: {
+          day?: string
+          last_no?: number
+        }
+        Relationships: []
+      }
+      stock: {
+        Row: {
+          godown_id: string
+          product_id: string
+          qty: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          godown_id: string
+          product_id: string
+          qty?: number
+          updated_at?: string
+        }
+        Update: {
+          godown_id?: string
+          product_id?: string
+          qty?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "stock_godown_id_fkey"
+            columns: ["godown_id"]
+            isOneToOne: false
+            referencedRelation: "godowns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stock_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      stock_movements: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          godown_id: string
+          group_id: string | null
+          id: number
+          kind: Database["public"]["Enums"]["movement_kind"]
+          note: string | null
+          product_id: string
+          qty_after: number
+          qty_change: number
+          slip_id: string | null
+          unit: Database["public"]["Enums"]["stock_unit"]
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          godown_id: string
+          group_id?: string | null
+          id?: never
+          kind: Database["public"]["Enums"]["movement_kind"]
+          note?: string | null
+          product_id: string
+          qty_after: number
+          qty_change: number
+          slip_id?: string | null
+          unit: Database["public"]["Enums"]["stock_unit"]
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          godown_id?: string
+          group_id?: string | null
+          id?: never
+          kind?: Database["public"]["Enums"]["movement_kind"]
+          note?: string | null
+          product_id?: string
+          qty_after?: number
+          qty_change?: number
+          slip_id?: string | null
+          unit?: Database["public"]["Enums"]["stock_unit"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "stock_movements_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stock_movements_godown_id_fkey"
+            columns: ["godown_id"]
+            isOneToOne: false
+            referencedRelation: "godowns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stock_movements_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stock_movements_slip_id_fkey"
+            columns: ["slip_id"]
+            isOneToOne: false
+            referencedRelation: "loading_slips"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      _apply_stock: {
+        Args: {
+          p_delta: number
+          p_godown_id: string
+          p_group_id?: string
+          p_kind: Database["public"]["Enums"]["movement_kind"]
+          p_note?: string
+          p_product_id: string
+          p_slip_id?: string
+        }
+        Returns: number
+      }
+      _audit: {
+        Args: {
+          p_action: string
+          p_changes?: Json
+          p_entity_id: string
+          p_entity_type: string
+        }
+        Returns: undefined
+      }
+      _check_attachment: {
+        Args: { p_path: string; p_type: string }
+        Returns: undefined
+      }
+      _check_qty: {
+        Args: {
+          p_allow_zero?: boolean
+          p_qty: number
+          p_unit: Database["public"]["Enums"]["stock_unit"]
+        }
+        Returns: undefined
+      }
+      _fail: {
+        Args: { p_code: string; p_detail?: Json; p_message: string }
+        Returns: undefined
+      }
+      _lock_slip: {
+        Args: { p_slip_id: string; p_version: number }
+        Returns: {
+          attachment_path: string | null
+          attachment_type: string | null
+          cancelled_at: string | null
+          created_at: string
+          created_by: string
+          customer_name: string | null
+          finalized_at: string | null
+          finalized_by: string | null
+          id: string
+          notes: string | null
+          rejected_at: string | null
+          rejected_by: string | null
+          rejected_reason: string | null
+          reversed_at: string | null
+          reversed_by: string | null
+          reversed_reason: string | null
+          slip_no: string
+          source: Database["public"]["Enums"]["slip_source"]
+          status: Database["public"]["Enums"]["slip_status"]
+          submitted_at: string | null
+          updated_at: string
+          vehicle_no: string | null
+          version: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "loading_slips"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      _next_slip_no: { Args: Record<PropertyKey, never>; Returns: string }
+      _require_active_godown: {
+        Args: { p_godown_id: string }
+        Returns: undefined
+      }
+      _require_admin: { Args: Record<PropertyKey, never>; Returns: undefined }
+      _require_member: { Args: Record<PropertyKey, never>; Returns: undefined }
+      _write_slip_items: {
+        Args: { p_items: Json; p_slip_id: string }
+        Returns: number
+      }
+      adjust_stock: {
+        Args: {
+          p_counted_qty: number
+          p_godown_id: string
+          p_product_id: string
+          p_reason: string
+        }
+        Returns: number
+      }
+      cancel_slip: {
+        Args: { p_slip_id: string; p_version: number }
+        Returns: Json
+      }
+      company_stock_summary: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          company_id: string
+          company_name: string
+          low_stock: number
+          products: number
+          total_pieces: number
+          total_sqft: number
+        }[]
+      }
+      create_slip: {
+        Args: {
+          p_attachment_path?: string
+          p_attachment_type?: string
+          p_customer_name?: string
+          p_items: Json
+          p_notes?: string
+          p_submit?: boolean
+          p_vehicle_no?: string
+        }
+        Returns: Json
+      }
+      current_app_role: {
+        Args: Record<PropertyKey, never>
+        Returns: Database["public"]["Enums"]["app_role"]
+      }
+      finalize_slip: {
+        Args: { p_slip_id: string; p_version: number }
+        Returns: Json
+      }
+      import_products: {
+        Args: {
+          p_create_missing?: boolean
+          p_on_existing?: string
+          p_rows: Json
+        }
+        Returns: Json
+      }
+      is_active_member: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      normalize_text: { Args: { t: string }; Returns: string }
+      receive_stock: {
+        Args: {
+          p_godown_id: string
+          p_note?: string
+          p_product_id: string
+          p_qty: number
+          p_unit: Database["public"]["Enums"]["stock_unit"]
+        }
+        Returns: number
+      }
+      reject_slip: {
+        Args: { p_reason: string; p_slip_id: string; p_version: number }
+        Returns: Json
+      }
+      reverse_slip: {
+        Args: { p_reason: string; p_slip_id: string; p_version: number }
+        Returns: Json
+      }
+      submit_slip: {
+        Args: { p_slip_id: string; p_version: number }
+        Returns: Json
+      }
+      to_stock_unit: {
+        Args: {
+          p_product_id: string
+          p_qty: number
+          p_unit: Database["public"]["Enums"]["stock_unit"]
+        }
+        Returns: number
+      }
+      transfer_stock: {
+        Args: {
+          p_from_godown_id: string
+          p_note?: string
+          p_product_id: string
+          p_qty: number
+          p_to_godown_id: string
+          p_unit: Database["public"]["Enums"]["stock_unit"]
+        }
+        Returns: Json
+      }
+      update_slip: {
+        Args: {
+          p_customer_name?: string
+          p_items: Json
+          p_notes?: string
+          p_slip_id: string
+          p_submit?: boolean
+          p_vehicle_no?: string
+          p_version: number
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      app_role: "admin" | "staff"
+      movement_kind:
+        | "receipt"
+        | "adjustment"
+        | "transfer_out"
+        | "transfer_in"
+        | "slip_finalize"
+        | "slip_reverse"
+        | "import"
+      slip_source: "manual" | "upload"
+      slip_status:
+        | "draft"
+        | "submitted"
+        | "finalized"
+        | "rejected"
+        | "cancelled"
+        | "reversed"
+      stock_unit: "piece" | "sqft"
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+}
+
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
+
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+
+export type Tables<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      Row: infer R
+    }
+    ? R
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R
+      }
+      ? R
+      : never
+    : never
+
+export type TablesInsert<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Insert: infer I
+    }
+    ? I
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I
+      }
+      ? I
+      : never
+    : never
+
+export type TablesUpdate<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Update: infer U
+    }
+    ? U
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U
+      }
+      ? U
+      : never
+    : never
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never) = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never) = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
+
+export const Constants = {
+  public: {
+    Enums: {
+      app_role: ["admin", "staff"],
+      movement_kind: [
+        "receipt",
+        "adjustment",
+        "transfer_out",
+        "transfer_in",
+        "slip_finalize",
+        "slip_reverse",
+        "import",
+      ],
+      slip_source: ["manual", "upload"],
+      slip_status: [
+        "draft",
+        "submitted",
+        "finalized",
+        "rejected",
+        "cancelled",
+        "reversed",
+      ],
+      stock_unit: ["piece", "sqft"],
+    },
+  },
+} as const

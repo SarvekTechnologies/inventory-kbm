@@ -5,36 +5,31 @@ import { useState } from "react";
 import { Button, type ButtonProps } from "@/frontend/components/ui/button";
 import { useToast } from "@/frontend/components/ui/toast";
 import { useOnlineStatus } from "@/frontend/hooks/use-online-status";
-import { ApiClientError } from "@/frontend/lib/api-client";
-import { apiDownload } from "@/frontend/lib/download";
+import { exportInventory } from "@/frontend/lib/export-inventory";
+import type { ProductFilters } from "@/shared/catalog";
 
-/** Downloads /api/exports/{kind}?{params} as an .xlsx file. */
-export function ExportButton({
-  kind,
-  params,
-  children,
-  ...props
-}: { kind: string; params?: URLSearchParams | Record<string, string> } & Omit<ButtonProps, "onClick">) {
-  const [busy, setBusy] = useState(false);
+/** Downloads the inventory (optionally filtered) as an Excel file. */
+export function ExportButton({ filters, children, ...props }: { filters?: Partial<ProductFilters> } & Omit<ButtonProps, "onClick">) {
+  const [progress, setProgress] = useState<number | null>(null);
   const toast = useToast();
   const online = useOnlineStatus();
 
   async function run() {
-    setBusy(true);
+    setProgress(0);
     try {
-      const qs = new URLSearchParams(params instanceof URLSearchParams ? params : Object.entries(params ?? {}).filter(([, v]) => v));
-      await apiDownload(`/api/exports/${kind}${qs.size ? `?${qs}` : ""}`, `kbm-${kind}.xlsx`);
+      const n = await exportInventory(filters, setProgress);
+      toast.success(`Downloaded ${n} tiles.`);
     } catch (error) {
-      toast.error(error instanceof ApiClientError ? error.message : "Export failed.");
+      toast.error(error instanceof Error ? error.message : "Export failed.");
     } finally {
-      setBusy(false);
+      setProgress(null);
     }
   }
 
   return (
-    <Button variant="outline" size="sm" onClick={run} loading={busy} disabled={!online} {...props}>
-      {!busy && <Download className="size-4" aria-hidden />}
-      {children}
+    <Button variant="outline" size="lg" onClick={run} loading={progress !== null} disabled={!online} {...props}>
+      {progress === null && <Download className="size-5" aria-hidden />}
+      {progress !== null && progress > 0 ? `${progress} rows…` : children}
     </Button>
   );
 }

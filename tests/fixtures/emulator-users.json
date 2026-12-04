@@ -1,7 +1,0 @@
-{
-  "_note": "Local emulator (demo-kbm) test accounts only. Never use these on a real project.",
-  "users": [
-    { "email": "admin@kbm.test", "name": "Test Admin", "role": "admin", "password": "Emulator-Admin-1" },
-    { "email": "staff@kbm.test", "name": "Test Staff", "role": "staff", "password": "Emulator-Staff-1" }
-  ]
-}

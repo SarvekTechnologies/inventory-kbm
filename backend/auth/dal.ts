@@ -1,27 +1,20 @@
 import "server-only";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
+import { loadSessionUser } from "@/backend/auth/supabase-session";
+import { createSupabaseServerClient } from "@/backend/supabase/server";
 import { can, type Permission } from "@/shared/permissions";
-import {
-  ROLE_HOME,
-  SESSION_COOKIE,
-  type Role,
-  type SessionUser,
-} from "@/shared/roles";
-import { verifySession } from "@/backend/auth/session";
+import { ROLE_HOME, type Role, type SessionUser } from "@/shared/roles";
 
 /**
  * Data Access Layer: the single place pages and handlers learn who the
  * current user is. Memoised per request.
  */
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
-  const cookie = (await cookies()).get(SESSION_COOKIE)?.value;
-  // Verification checks expiry against the clock and revocation against Auth,
-  // so it must never run during (runtime) prerendering — only per request.
+  // Session checks depend on the request and the clock: never prerender them.
   await connection();
-  return verifySession(cookie);
+  return loadSessionUser(await createSupabaseServerClient());
 });
 
 /** For pages: redirect to /login when there is no valid session. */
@@ -32,9 +25,7 @@ export async function requireUser(): Promise<SessionUser> {
 }
 
 /** For pages: the user must hold `permission`; others are sent to their own area. */
-export async function requirePermission(
-  permission: Permission,
-): Promise<SessionUser> {
+export async function requirePermission(permission: Permission): Promise<SessionUser> {
   const user = await requireUser();
   if (!can(user.role, permission)) redirect(ROLE_HOME[user.role]);
   return user;

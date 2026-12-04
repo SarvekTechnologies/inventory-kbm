@@ -7,99 +7,83 @@ import { Card } from "@/frontend/components/ui/card";
 import { Select } from "@/frontend/components/ui/select";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { useAuditLog } from "@/frontend/queries/ledger";
-import { useStaffList } from "@/frontend/queries/staff";
 
-const TARGETS = [
-  ["", "Everything"],
-  ["products", "Products & stock"],
-  ["loadingSlips", "Loading slips"],
-  ["users", "Accounts"],
-  ["companies", "Companies"],
-  ["categories", "Categories"],
-  ["sizes", "Sizes"],
-  ["godowns", "Godowns"],
-  ["batches", "Batches"],
-] as const;
+const GROUPS: { value: string; label: string }[] = [
+  { value: "", label: "Everything" },
+  { value: "slip.", label: "Loading slips" },
+  { value: "stock.", label: "Stock changes" },
+  { value: "products.", label: "Products added" },
+  { value: "staff.", label: "Staff accounts" },
+];
 
-function fmt(v: unknown): string {
-  if (v === null || v === undefined || v === "") return "—";
-  return typeof v === "object" ? JSON.stringify(v) : String(v);
+const ACTION_LABEL: Record<string, string> = {
+  "slip.create": "Created a slip",
+  "slip.update": "Edited a slip",
+  "slip.submit": "Sent a slip to admin",
+  "slip.cancel": "Cancelled a slip",
+  "slip.reject": "Rejected a slip",
+  "slip.finalize": "Finalized a slip",
+  "slip.reverse": "Undid a slip",
+  "stock.receive": "Received stock",
+  "stock.adjust": "Corrected a stock count",
+  "stock.transfer": "Moved stock between godowns",
+  "products.import": "Added products from a list",
+  "staff.create": "Created a login",
+  "staff.update": "Changed a login",
+  "staff.password_reset": "Reset a password",
+};
+
+function describe(action: string): string {
+  return ACTION_LABEL[action] ?? action.replace(/[._]/g, " ");
 }
 
-/** Read-only audit trail of every administrative and stock action. */
+/** Who did what, and when (admin only). */
 export function AuditLogPage() {
-  const [targetType, setTargetType] = useState("");
-  const [actorId, setActorId] = useState("");
-  const q = useAuditLog({ targetType, actorId });
-  const staff = useStaffList();
-  const items = q.data?.pages.flatMap((p) => p.items) ?? [];
-
+  const [group, setGroup] = useState("");
+  const log = useAuditLog(group);
+  const items = log.data?.pages.flatMap((p) => p.items) ?? [];
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start gap-3">
-        <span className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-control bg-info-soft text-primary">
-          <ScrollText className="size-5" aria-hidden />
-        </span>
+      <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Audit log</h1>
-          <p className="text-sm text-muted">Who did what and when. Written by the server; cannot be edited.</p>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold">
+            <ScrollText className="size-6 text-primary" aria-hidden /> Activity log
+          </h1>
+          <p className="text-muted">Who did what, and when.</p>
         </div>
-      </div>
-      <Card className="grid gap-2 p-3 sm:grid-cols-2">
-        <Select aria-label="Area" value={targetType} onChange={(e) => setTargetType(e.target.value)}>
-          {TARGETS.map(([v, l]) => (
-            <option key={v} value={v}>
-              {l}
+        <Select aria-label="Show" className="h-12 min-w-48 text-base" value={group} onChange={(e) => setGroup(e.target.value)}>
+          {GROUPS.map((g) => (
+            <option key={g.value} value={g.value}>
+              {g.label}
             </option>
           ))}
         </Select>
-        <Select aria-label="Person" value={actorId} onChange={(e) => setActorId(e.target.value)}>
-          <option value="">Anyone</option>
-          {(staff.data ?? []).map((s) => (
-            <option key={s.uid} value={s.uid}>
-              {s.displayName}
-            </option>
-          ))}
-        </Select>
-      </Card>
-      {q.isPending ? (
+      </header>
+      {log.isPending ? (
         <Skeleton className="h-64" />
+      ) : log.isError ? (
+        <p role="alert" className="text-danger">
+          {log.error.message}
+        </p>
       ) : items.length === 0 ? (
-        <Card className="p-8 text-center text-sm text-muted">No entries.</Card>
+        <p className="rounded-card border border-dashed border-border p-8 text-center text-muted">Nothing recorded yet.</p>
       ) : (
-        <Card className="overflow-hidden">
+        <Card>
           <ul className="divide-y divide-border">
-            {items.map((a) => (
-              <li key={a.id} className="px-4 py-3 text-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-semibold">{a.action}</span>
-                  <span className="text-xs text-muted">
-                    {a.actorName ?? "system"} · {a.at ? new Date(a.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : ""}
-                  </span>
-                </div>
-                {a.changes && (
-                  <ul className="mt-1 text-xs text-muted">
-                    {Object.entries(a.changes).map(([k, v]) => (
-                      <li key={k} className="truncate">
-                        {k}: {fmt(v.from)} → {fmt(v.to)}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {a.meta && Object.keys(a.meta).length > 0 && (
-                  <p className="mt-1 truncate text-xs text-muted">
-                    {Object.entries(a.meta)
-                      .map(([k, v]) => `${k}: ${fmt(v)}`)
-                      .join(" · ")}
-                  </p>
-                )}
+            {items.map((e) => (
+              <li key={e.id} className="flex flex-wrap items-baseline justify-between gap-2 p-3">
+                <span>
+                  <span className="font-medium">{e.actorName ?? "System"}</span> {describe(e.action).toLowerCase()}
+                  {e.changes && typeof e.changes === "object" && !Array.isArray(e.changes) && "slip_no" in e.changes ? ` ${String(e.changes.slip_no)}` : ""}
+                </span>
+                <span className="text-sm text-muted">{new Date(e.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span>
               </li>
             ))}
           </ul>
         </Card>
       )}
-      {q.hasNextPage && (
-        <Button variant="outline" className="self-center" onClick={() => q.fetchNextPage()} loading={q.isFetchingNextPage}>
+      {log.hasNextPage && (
+        <Button variant="outline" size="lg" className="self-center" loading={log.isFetchingNextPage} onClick={() => void log.fetchNextPage()}>
           Load more
         </Button>
       )}

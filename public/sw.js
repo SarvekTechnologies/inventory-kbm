@@ -4,13 +4,13 @@
  *  - Static build assets (/_next/static/*): cache-first (they are immutable).
  *  - Inventory pages (HTML and their RSC payloads): network-first, falling
  *    back to the last copy when offline, so the inventory can be reopened
- *    without a connection. Data itself comes from Firestore's own offline
+ *    without a connection. Data itself comes from the app's in-memory query
  *    cache in the page.
  *  - Everything else — including every /api/* call — goes straight to the
  *    network. Nothing that changes data is ever cached or queued here.
  *  - The page asks us to wipe cached pages on sign-out.
  */
-const VERSION = "kbm-v2";
+const VERSION = "kbm-v3";
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 const OFFLINE_PAGES = ["/staff/inventory", "/admin/inventory"];

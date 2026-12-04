@@ -12,7 +12,7 @@ export function Input({ className, invalid, ref, ...props }: InputProps) {
       ref={ref}
       aria-invalid={invalid || undefined}
       className={cn(
-        "h-10 w-full rounded-control border bg-surface px-3 text-sm text-foreground",
+        "h-11 w-full rounded-control border bg-surface px-3 text-base text-foreground",
         "placeholder:text-muted transition-colors",
         "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
         "disabled:cursor-not-allowed disabled:opacity-60",
@@ -25,7 +25,7 @@ export function Input({ className, invalid, ref, ...props }: InputProps) {
 }
 
 export function Label({ className, ...props }: LabelHTMLAttributes<HTMLLabelElement>) {
-  return <label className={cn("text-sm font-medium text-foreground", className)} {...props} />;
+  return <label className={cn("text-base font-medium text-foreground", className)} {...props} />;
 }
 
 /** Label + control + hint/error, wired for accessibility. */

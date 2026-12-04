@@ -1,3 +1,5 @@
+> **Historical:** this describes the earlier Firebase version of the app. The current app runs on Supabase. See [SUPABASE_SCHEMA_PLAN.md](SUPABASE_SCHEMA_PLAN.md) and [SUPABASE_PROGRESS.md](SUPABASE_PROGRESS.md).
+
 # KBM Tile Inventory — Architecture & Design
 
 Status: **Approved** — implemented incrementally; see `docs/PROGRESS.md`.

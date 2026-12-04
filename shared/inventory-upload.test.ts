@@ -1,0 +1,195 @@
+import { describe, expect, it } from "vitest";
+import {
+  checkRows,
+  chunk,
+  mapColumns,
+  normalizeSize,
+  parseCsv,
+  parsePastedLines,
+  parseQuantity,
+  parseUnit,
+  rowsFromTable,
+  summarize,
+  toImportPayload,
+  type CheckContext,
+  type UploadRow,
+} from "@/shared/inventory-upload";
+
+const ctx = (over: Partial<CheckContext> = {}): CheckContext => ({
+  companies: new Set(["atom", "kajaria"]),
+  sizes: new Set(["2x2", "2x4"]),
+  godowns: new Set(["main"]),
+  categories: new Set(["floor"]),
+  existing: new Set(["atom|at100"]),
+  createMissing: false,
+  onExisting: "skip",
+  ...over,
+});
+
+const row = (over: Partial<UploadRow> = {}): UploadRow => ({
+  row: 1,
+  company: "Atom",
+  size: "2x2",
+  tileCode: "AT101",
+  quantity: 100,
+  unit: "piece",
+  godown: "Main",
+  ...over,
+});
+
+describe("parsing helpers", () => {
+  it("understands common unit spellings", () => {
+    expect(["pcs", "Pieces", "NOS", "pc."].map(parseUnit)).toEqual(["piece", "piece", "piece", "piece"]);
+    expect(["sqft", "Sq. Ft.", "SFT", "square feet"].map(parseUnit)).toEqual(["sqft", "sqft", "sqft", "sqft"]);
+    expect(parseUnit("box")).toBeNull();
+    expect(parseUnit("")).toBeNull();
+  });
+
+  it("reads quantities with thousands separators and rejects text", () => {
+    expect(parseQuantity("1,200")).toBe(1200);
+    expect(parseQuantity(" 12.5 ")).toBe(12.5);
+    expect(parseQuantity("")).toBeNull();
+    expect(parseQuantity(null)).toBeNull();
+    expect(parseQuantity("ten")).toBeNaN();
+    expect(parseQuantity(7)).toBe(7);
+  });
+
+  it("normalises sizes", () => {
+    expect(["2 X 2", "2×2", "2*2", " 2x2 "].map(normalizeSize)).toEqual(["2x2", "2x2", "2x2", "2x2"]);
+  });
+
+  it("splits into chunks", () => {
+    expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
+  });
+});
+
+describe("checkRows", () => {
+  it("accepts a good row as new", () => {
+    const [r] = checkRows([row()], ctx());
+    expect(r?.status).toBe("new");
+    expect(r?.messages).toEqual([]);
+  });
+
+  it("explains every problem in plain words", () => {
+    const [r] = checkRows([row({ company: "Nobody", size: "9x9", tileCode: "", quantity: 1.5, unit: "piece" })], ctx());
+    expect(r?.status).toBe("error");
+    expect(r?.messages).toEqual([
+      'Company "Nobody" is not in the list. Add it first, or tick "Create new companies and sizes".',
+      'Size "9x9" is not in the list. Add it first, or tick "Create new companies and sizes".',
+      "Tile code is missing.",
+      "Pieces must be a whole number.",
+    ]);
+  });
+
+  it("allows unknown company/size when creating missing ones", () => {
+    const [r] = checkRows([row({ company: "NewCo", size: "3x3" })], ctx({ createMissing: true }));
+    expect(r?.status).toBe("new");
+  });
+
+  it("needs a known godown only when there is a quantity", () => {
+    expect(checkRows([row({ quantity: 0, godown: "" })], ctx())[0]?.status).toBe("new");
+    expect(checkRows([row({ quantity: null, godown: "" })], ctx())[0]?.status).toBe("new");
+    expect(checkRows([row({ godown: "" })], ctx())[0]?.messages).toEqual(["Choose the godown where this stock is kept."]);
+    expect(checkRows([row({ godown: "Nowhere" })], ctx())[0]?.messages).toEqual(['Godown "Nowhere" is not in the list.']);
+  });
+
+  it("reports unknown units with what was typed", () => {
+    expect(checkRows([row({ unit: null, unitText: "box" })], ctx())[0]?.messages).toEqual(['Unit "box" is not known. Use Piece or Sq. Ft.']);
+  });
+
+  it("limits sq ft to 3 decimals and rejects negatives and text", () => {
+    expect(checkRows([row({ unit: "sqft", quantity: 12.125 })], ctx())[0]?.status).toBe("new");
+    expect(checkRows([row({ unit: "sqft", quantity: 1.2345 })], ctx())[0]?.status).toBe("error");
+    expect(checkRows([row({ quantity: -1 })], ctx())[0]?.messages).toEqual(["Quantity can't be negative."]);
+    expect(checkRows([row({ quantity: Number.NaN })], ctx())[0]?.messages).toEqual(["Quantity must be a number."]);
+  });
+
+  it("catches the same tile code twice in one upload (ignoring case and spaces)", () => {
+    const rows = checkRows([row({ row: 2 }), row({ row: 3, tileCode: " at101 ", company: "atom" })], ctx());
+    expect(rows.map((r) => r.status)).toEqual(["new", "error"]);
+    expect(rows[1]?.messages).toEqual(["Same tile code as row 2 for this company."]);
+  });
+
+  it("same tile code under different companies is fine", () => {
+    const rows = checkRows([row(), row({ row: 2, company: "Kajaria" })], ctx());
+    expect(rows.map((r) => r.status)).toEqual(["new", "new"]);
+  });
+
+  it("existing products are skipped, or get stock added when chosen", () => {
+    expect(checkRows([row({ tileCode: "AT100" })], ctx())[0]?.status).toBe("skip");
+    expect(checkRows([row({ tileCode: "AT100" })], ctx({ onExisting: "add_stock" }))[0]?.status).toBe("add-stock");
+    // nothing to add → still skipped
+    expect(checkRows([row({ tileCode: "AT100", quantity: 0 })], ctx({ onExisting: "add_stock" }))[0]?.status).toBe("skip");
+  });
+
+  it("summarises and only sends rows that will be saved", () => {
+    const checked = checkRows(
+      [row({ row: 1 }), row({ row: 2, tileCode: "AT100" }), row({ row: 3, tileCode: "" }), row({ row: 4, tileCode: "AT102", size: "2 X 4" })],
+      ctx(),
+    );
+    expect(summarize(checked)).toEqual({ total: 4, new: 2, addStock: 0, skip: 1, error: 1 });
+    const payload = toImportPayload(checked);
+    expect(payload.map((p) => p.row)).toEqual([1, 4]);
+    expect(payload[1]).toMatchObject({ company: "Atom", size: "2x4", tile_code: "AT102", unit: "piece", quantity: 100, godown: "Main" });
+  });
+});
+
+describe("files", () => {
+  const defaults = { company: "", size: "", godown: "Main", unit: "piece" as const };
+
+  it("maps headers by their usual names", () => {
+    expect(mapColumns(["Company Name", "Design No", "QTY", "UOM", "Warehouse", "Tile Size"])).toEqual({
+      company: 0, tileCode: 1, quantity: 2, unit: 3, godown: 4, size: 5,
+    });
+  });
+
+  it("reads rows, keeps sheet row numbers and skips blank lines", () => {
+    const parsed = rowsFromTable(
+      [
+        ["Company", "Size", "Tile code", "Quantity", "Unit"],
+        ["Atom", "2x2", "AT101", 100, "pcs"],
+        [null, "", "", ""],
+        ["Atom", "2x2", "AT102", "1,500", "sq ft"],
+      ],
+      defaults,
+    );
+    expect(parsed.problems).toEqual([]);
+    expect(parsed.rows.map((r) => [r.row, r.tileCode, r.quantity, r.unit, r.godown])).toEqual([
+      [2, "AT101", 100, "piece", "Main"],
+      [4, "AT102", 1500, "sqft", "Main"],
+    ]);
+  });
+
+  it("uses the company and size chosen on screen for a two-column file", () => {
+    const parsed = rowsFromTable([["Tile code", "Qty"], ["AT101", 10]], { ...defaults, company: "Atom", size: "2x2" });
+    expect(parsed.problems).toEqual([]);
+    expect(parsed.rows[0]).toMatchObject({ company: "Atom", size: "2x2", tileCode: "AT101", quantity: 10, unit: "piece" });
+  });
+
+  it("explains missing columns", () => {
+    expect(rowsFromTable([["Qty"], [1]], defaults).problems).toEqual([
+      'The file needs a "Tile code" column.',
+      'Add a "Company" column, or choose a company above for all rows.',
+      'Add a "Size" column, or choose a size above for all rows.',
+    ]);
+    expect(rowsFromTable([["Tile code"]], { ...defaults, company: "A", size: "B" }).problems).toEqual(["The file has no rows to add."]);
+  });
+
+  it("parses CSV with quotes, commas inside quotes, semicolons and CRLF", () => {
+    expect(parseCsv('Tile code,Qty\r\n"AT,101",5\r\n"Say ""hi""",6\n')).toEqual([
+      ["Tile code", "Qty"],
+      ["AT,101", "5"],
+      ['Say "hi"', "6"],
+    ]);
+    expect(parseCsv("﻿a;b\n1;2")).toEqual([["a", "b"], ["1", "2"]]);
+  });
+
+  it("splits pasted lines into codes and quantities", () => {
+    expect(parsePastedLines("AT101\t100\nAT102, 150\nAT 103   200\nAT104\n\n")).toEqual([
+      { tileCode: "AT101", quantity: 100 },
+      { tileCode: "AT102", quantity: 150 },
+      { tileCode: "AT 103", quantity: 200 },
+      { tileCode: "AT104", quantity: null },
+    ]);
+  });
+});

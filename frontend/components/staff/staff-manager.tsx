@@ -30,7 +30,7 @@ import {
   useStaffList,
   useUpdateStaff,
 } from "@/frontend/queries/staff";
-import { normalizeText } from "@/shared/normalize";
+import { normalizeText } from "@/shared/inventory-upload";
 import { ROLE_LABEL } from "@/shared/roles";
 import {
   staffCreateInput,
@@ -39,16 +39,16 @@ import {
 } from "@/shared/staff";
 
 const EMPTY: StaffCreateInput = {
-  displayName: "",
-  email: "",
+  fullName: "",
+  login: "",
   phone: "",
   role: "staff",
   password: "",
 };
 
-function fmtDate(ms: number | null) {
-  return ms
-    ? new Date(ms).toLocaleString(undefined, {
+function fmtDate(iso: string | null) {
+  return iso
+    ? new Date(iso).toLocaleString("en-IN", {
         dateStyle: "medium",
         timeStyle: "short",
       })
@@ -80,7 +80,7 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
       (s) =>
         (status === "all" || (status === "active") === s.active) &&
         (!term ||
-          normalizeText(`${s.displayName} ${s.email} ${s.phone}`).includes(
+          normalizeText(`${s.fullName} ${s.login} ${s.phone}`).includes(
             term,
           )),
     );
@@ -97,8 +97,8 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
       form.reset(
         editing
           ? {
-              displayName: editing.displayName,
-              email: editing.email,
+              fullName: editing.fullName,
+              login: editing.login,
               phone: editing.phone,
               role: editing.role,
               password: "",
@@ -111,26 +111,26 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
     try {
       if (editing) {
         const patch: Record<string, unknown> = {};
-        if (values.displayName !== editing.displayName)
-          patch.displayName = values.displayName;
+        if (values.fullName !== editing.fullName)
+          patch.fullName = values.fullName;
         if (values.phone !== editing.phone) patch.phone = values.phone;
         if (values.role !== editing.role) patch.role = values.role;
         if (Object.keys(patch).length)
-          await update.mutateAsync({ uid: editing.uid, patch });
+          await update.mutateAsync({ id: editing.id, patch });
         toast.success("Account updated.");
       } else {
         const res = await create.mutateAsync(values);
         toast.success("Account created.");
         if (res.generatedPassword)
           setRevealed({
-            email: String(values.email),
+            email: String(values.login),
             password: res.generatedPassword,
           });
       }
       setFormOpen(false);
     } catch (error) {
       if (error instanceof ApiClientError && error.code === "duplicate")
-        form.setError("email", { message: error.message });
+        form.setError("login", { message: error.message });
       else
         toast.error(
           error instanceof ApiClientError
@@ -142,11 +142,11 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
 
   async function toggleActive(s: StaffMember) {
     try {
-      await update.mutateAsync({ uid: s.uid, patch: { active: !s.active } });
+      await update.mutateAsync({ id: s.id, patch: { active: !s.active } });
       toast.success(
         s.active
-          ? `${s.displayName} deactivated — signed out everywhere.`
-          : `${s.displayName} reactivated.`,
+          ? `${s.fullName} deactivated — signed out everywhere.`
+          : `${s.fullName} reactivated.`,
       );
       setConfirm(null);
     } catch (error) {
@@ -160,10 +160,10 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
 
   async function doReset(s: StaffMember) {
     try {
-      const res = await reset.mutateAsync({ uid: s.uid, password: "" });
+      const res = await reset.mutateAsync({ id: s.id, password: "" });
       setResetFor(null);
       if (res.generatedPassword)
-        setRevealed({ email: s.email, password: res.generatedPassword });
+        setRevealed({ email: s.login, password: res.generatedPassword });
     } catch (error) {
       toast.error(
         error instanceof ApiClientError
@@ -211,7 +211,7 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search name, email or phone"
+            placeholder="Search name, username or phone"
             aria-label="Search staff"
             className="pl-9"
           />
@@ -243,7 +243,7 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
           <ul className="divide-y divide-border">
             {rows.map((s) => (
               <li
-                key={s.uid}
+                key={s.id}
                 className="flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center"
               >
                 <div className="min-w-0 flex-1">
@@ -254,18 +254,18 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
                         !s.active && "text-muted line-through",
                       )}
                     >
-                      {s.displayName}
+                      {s.fullName}
                     </span>
                     <Badge tone={s.role === "admin" ? "info" : "neutral"}>
                       {ROLE_LABEL[s.role]}
                     </Badge>
                     {!s.active && <Badge tone="danger">Inactive</Badge>}
-                    {s.uid === currentUid && <Badge tone="success">You</Badge>}
+                    {s.id === currentUid && <Badge tone="success">You</Badge>}
                   </div>
                   <p className="truncate text-xs text-muted">
-                    {s.email}
+                    {s.login}
                     {s.phone ? ` · ${s.phone}` : ""} · Last sign-in:{" "}
-                    {fmtDate(s.lastLoginAt)}
+                    {fmtDate(s.lastSignInAt)}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -288,7 +288,7 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
                   >
                     <KeyRound className="size-3.5" aria-hidden /> Reset password
                   </Button>
-                  {s.uid !== currentUid &&
+                  {s.id !== currentUid &&
                     (s.active ? (
                       <Button
                         size="sm"
@@ -349,26 +349,28 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
           <Field
             id="staff-name"
             label="Full name"
-            error={form.formState.errors.displayName?.message}
+            error={form.formState.errors.fullName?.message}
           >
             <Input
               id="staff-name"
               data-autofocus=""
-              invalid={Boolean(form.formState.errors.displayName)}
-              {...form.register("displayName")}
+              invalid={Boolean(form.formState.errors.fullName)}
+              {...form.register("fullName")}
             />
           </Field>
           <Field
-            id="staff-email"
-            label="Email (used to sign in)"
-            error={form.formState.errors.email?.message}
+            id="staff-login"
+            label="Username (used to sign in)"
+            hint={editing ? "The username can't be changed." : "e.g. ramesh — or a full email address."}
+            error={form.formState.errors.login?.message}
           >
             <Input
-              id="staff-email"
-              type="email"
+              id="staff-login"
+              autoCapitalize="none"
+              spellCheck={false}
               disabled={editing !== null}
-              invalid={Boolean(form.formState.errors.email)}
-              {...form.register("email")}
+              invalid={Boolean(form.formState.errors.login)}
+              {...form.register("login")}
             />
           </Field>
           <Field
@@ -390,7 +392,7 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
           >
             <Select
               id="staff-role"
-              disabled={editing?.uid === currentUid}
+              disabled={editing?.id === currentUid}
               {...form.register("role")}
             >
               <option value="staff">Staff</option>
@@ -422,7 +424,7 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
         title="Deactivate account?"
         description={
           confirm
-            ? `${confirm.displayName} will be signed out on all devices and can't sign in until reactivated. Their slips and history are kept.`
+            ? `${confirm.fullName} will be signed out on all devices and can't sign in until reactivated. Their slips and history are kept.`
             : undefined
         }
         footer={
@@ -452,7 +454,7 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
         title="Reset password?"
         description={
           resetFor
-            ? `A new password is generated for ${resetFor.displayName}. They are signed out everywhere.`
+            ? `A new password is generated for ${resetFor.fullName}. Their old password stops working.`
             : undefined
         }
         footer={

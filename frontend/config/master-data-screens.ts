@@ -53,20 +53,13 @@ export const MASTER_SCREENS: { [T in MasterType]: MasterScreenConfig<T> } = {
     type: "sizes",
     singular: "Size",
     plural: "Sizes",
-    description: "Tile sizes, e.g. 2×2, 2×4, 12×18. Spacing and x/× are normalised.",
+    description: "Tile sizes, e.g. 2x2, 2x4, 12x18.",
     icon: Ruler,
     title: (r) => r.label,
     fields: [
-      { key: "label", label: "Size", kind: "text", placeholder: "e.g. 12x18", hint: "Saved as 12×18" },
-      {
-        key: "sortOrder",
-        label: "Sort order",
-        kind: "number",
-        hint: "Lower numbers appear first in lists",
-        listed: true,
-      },
+      { key: "label", label: "Size", kind: "text", placeholder: "e.g. 12x18", hint: "Write it like 2x2 or 12x18" },
     ],
-    defaults: { label: "", sortOrder: 0 },
+    defaults: { label: "" },
     searchText: (r) => r.label,
   },
   godowns: {
@@ -78,11 +71,9 @@ export const MASTER_SCREENS: { [T in MasterType]: MasterScreenConfig<T> } = {
     title: (r) => r.name,
     fields: [
       { key: "name", label: "Godown name", kind: "text", placeholder: "e.g. Main Godown" },
-      { key: "code", label: "Short code", kind: "text", placeholder: "e.g. MAIN", hint: "Unique, up to 12 letters/numbers", listed: true },
       { key: "address", label: "Location / address", kind: "textarea", listed: true },
-      { key: "description", label: "Description", kind: "textarea" },
     ],
-    defaults: { name: "", code: "", address: "", description: "" },
-    searchText: (r) => `${r.name} ${r.code} ${r.address}`,
+    defaults: { name: "", address: "" },
+    searchText: (r) => `${r.name} ${r.address}`,
   },
 };

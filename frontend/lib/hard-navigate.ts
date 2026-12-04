@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Full page load. Used only after sign-out: the Firestore instance has been
+ * Full page load. Used only after sign-out: the signed-in session has been
  * terminated and its offline cache wiped, so the app must boot fresh — a
  * client-side router navigation would keep the dead instance in memory.
  */

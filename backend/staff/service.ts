@@ -1,138 +1,148 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { FieldValue } from "firebase-admin/firestore";
-import { writeAuditLog } from "@/backend/audit/log";
-import { adminAuth, adminDb } from "@/backend/firebase/admin";
 import { ApiError } from "@/backend/http/guard";
-import type { SessionUser } from "@/shared/roles";
-import { generatePassword, passwordResetInput, staffCreateInput, staffUpdateSchema } from "@/shared/staff";
+import { supabaseAdmin } from "@/backend/supabase/admin";
+import { fromDbError } from "@/backend/supabase/errors";
+import { displayLogin, toLoginEmail, type SessionUser } from "@/shared/roles";
+import {
+  generatePassword,
+  passwordResetInput,
+  staffCreateInput,
+  staffUpdateSchema,
+  type StaffMember,
+} from "@/shared/staff";
 
 /**
- * Staff accounts. Firebase Auth holds credentials + the `role` claim;
- * users/{uid} holds the profile and the `active` switch that Security Rules
- * and the server session check read on every request.
+ * Staff accounts. Creating logins, changing roles and passwords need the
+ * service-role key, so this runs on the server only, after the route has
+ * checked that the caller is an active admin.
  */
 
-const newPassword = () => generatePassword((n) => new Uint8Array(randomBytes(n)));
+const BAN_FOREVER = "876000h"; // ~100 years: blocks sign-in and token refresh
 
-function invalid(error: { issues: Array<{ path: PropertyKey[]; message: string }> }) {
-  const i = error.issues[0];
-  return new ApiError(400, "validation-error", i ? (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message) : "Invalid input.");
+function audit(actor: SessionUser, action: string, entityId: string, changes: Record<string, unknown>) {
+  return supabaseAdmin()
+    .from("audit_logs")
+    .insert({ actor_id: actor.uid, action, entity_type: "profile", entity_id: entityId, changes: changes as never })
+    .then(({ error }) => {
+      if (error) console.error("[audit] could not record", action, error.message);
+    });
 }
 
-export async function createStaff(
-  raw: unknown,
-  actor: SessionUser,
-): Promise<{ uid: string; generatedPassword: string | null }> {
-  const parsed = staffCreateInput.safeParse(raw);
-  if (!parsed.success) throw invalid(parsed.error);
+function validationError(issues: { path: PropertyKey[]; message: string }[]): ApiError {
+  const detail = issues
+    .slice(0, 5)
+    .map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message))
+    .join("; ");
+  return new ApiError(400, "validation-error", detail || "Invalid request.");
+}
+
+export async function listStaff(): Promise<StaffMember[]> {
+  const admin = supabaseAdmin();
+  const { data: profiles, error } = await admin
+    .from("profiles")
+    .select("id, full_name, phone, role, active, created_at")
+    .order("full_name")
+    .limit(1000);
+  if (error) throw fromDbError(error);
+
+  const logins = new Map<string, { email: string; lastSignInAt: string | null }>();
+  for (let page = 1; page <= 10; page++) {
+    const { data, error: e } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+    if (e) throw new ApiError(500, "server-error", "Could not read login accounts.");
+    for (const u of data.users) logins.set(u.id, { email: u.email ?? "", lastSignInAt: u.last_sign_in_at ?? null });
+    if (data.users.length < 1000) break;
+  }
+
+  return profiles
+    .map((p) => ({
+      id: p.id,
+      login: displayLogin(logins.get(p.id)?.email),
+      fullName: p.full_name,
+      phone: p.phone ?? "",
+      role: p.role,
+      active: p.active,
+      createdAt: p.created_at,
+      lastSignInAt: logins.get(p.id)?.lastSignInAt ?? null,
+    }))
+    .sort((a, b) => Number(b.active) - Number(a.active) || a.fullName.localeCompare(b.fullName));
+}
+
+export async function createStaff(body: unknown, actor: SessionUser): Promise<{ id: string; generatedPassword: string | null }> {
+  const parsed = staffCreateInput.safeParse(body);
+  if (!parsed.success) throw validationError(parsed.error.issues);
   const input = parsed.data;
-  const password = input.password || newPassword();
-  const auth = adminAuth();
+  const password = input.password || generatePassword((n) => randomBytes(n));
+  const admin = supabaseAdmin();
 
-  let uid: string;
-  try {
-    const user = await auth.createUser({
-      email: input.email,
-      password,
-      displayName: input.displayName,
-      emailVerified: true,
-    });
-    uid = user.uid;
-  } catch (error) {
-    if ((error as { code?: string }).code === "auth/email-already-exists") {
-      throw new ApiError(409, "duplicate", "An account with this email already exists.");
-    }
-    throw error;
-  }
-
-  try {
-    await auth.setCustomUserClaims(uid, { role: input.role });
-    const db = adminDb();
-    await db.runTransaction(async (tx) => {
-      tx.create(db.collection("users").doc(uid), {
-        uid,
-        email: input.email,
-        displayName: input.displayName,
-        phone: input.phone,
-        role: input.role,
-        active: true,
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-        createdBy: actor.uid,
-      });
-      await writeAuditLog(
-        { action: "staff.create", actorId: actor.uid, actorName: actor.displayName, targetType: "users", targetId: uid, meta: { role: input.role, email: input.email } },
-        tx,
-      );
-    });
-  } catch (error) {
-    // Compensate: never leave a login without a profile.
-    await auth.deleteUser(uid).catch(() => undefined);
-    throw error;
-  }
-
-  return { uid, generatedPassword: input.password ? null : password };
-}
-
-export async function updateStaff(uid: string, raw: unknown, actor: SessionUser): Promise<{ uid: string; changed: string[] }> {
-  const parsed = staffUpdateSchema.safeParse(raw);
-  if (!parsed.success) throw invalid(parsed.error);
-  const patch = parsed.data;
-
-  if (uid === actor.uid && (patch.active === false || (patch.role && patch.role !== actor.role))) {
-    throw new ApiError(409, "self-lockout", "You can't deactivate your own account or change your own role.");
-  }
-
-  const db = adminDb();
-  const ref = db.collection("users").doc(uid);
-  const result = await db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists) throw new ApiError(404, "not-found", "This account no longer exists.");
-    const cur = snap.data()!;
-    const changes: Record<string, { from: string | boolean; to: string | boolean }> = {};
-    for (const [k, v] of Object.entries(patch)) if (v !== undefined && v !== cur[k]) changes[k] = { from: cur[k] ?? "", to: v };
-    if (Object.keys(changes).length === 0) return { uid, changed: [] as string[] };
-
-    // Never remove the last active administrator.
-    const losesAdmin = cur.role === "admin" && cur.active === true && (patch.role === "staff" || patch.active === false);
-    if (losesAdmin) {
-      const admins = await tx.get(db.collection("users").where("role", "==", "admin").where("active", "==", true).limit(2));
-      if (admins.size <= 1) throw new ApiError(409, "last-admin", "At least one active administrator is required.");
-    }
-
-    tx.update(ref, {
-      ...Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v.to])),
-      updatedAt: FieldValue.serverTimestamp(),
-      updatedBy: actor.uid,
-    });
-    const action =
-      "active" in changes ? (changes.active!.to ? "staff.reactivate" : "staff.deactivate") : "role" in changes ? "staff.role" : "staff.update";
-    await writeAuditLog({ action, actorId: actor.uid, actorName: actor.displayName, targetType: "users", targetId: uid, changes }, tx);
-    return { uid, changed: Object.keys(changes) };
+  const { data, error } = await admin.auth.admin.createUser({
+    email: toLoginEmail(input.login),
+    password,
+    email_confirm: true,
+    app_metadata: { role: input.role },
+    user_metadata: { full_name: input.fullName },
   });
-
-  // Firestore (checked on every request) is already updated; now Auth.
-  const auth = adminAuth();
-  if (result.changed.includes("role")) await auth.setCustomUserClaims(uid, { role: patch.role });
-  if (result.changed.includes("displayName")) await auth.updateUser(uid, { displayName: patch.displayName });
-  if (result.changed.includes("active")) await auth.updateUser(uid, { disabled: patch.active === false });
-  if (result.changed.includes("role") || patch.active === false) await auth.revokeRefreshTokens(uid);
-  return result;
+  if (error || !data.user) {
+    if (error?.code === "email_exists" || /already/i.test(error?.message ?? "")) {
+      throw new ApiError(409, "duplicate", "Someone already uses this username or email.");
+    }
+    if (error?.code === "weak_password") throw new ApiError(400, "weak-password", "Choose a longer password (at least 6 characters).");
+    throw new ApiError(500, "server-error", "Could not create the login. Please try again.");
+  }
+  const id = data.user.id;
+  // The sign-up trigger creates the profile; make sure it matches what was asked.
+  const { error: pe } = await admin
+    .from("profiles")
+    .upsert({ id, full_name: input.fullName, phone: input.phone || null, role: input.role, active: true }, { onConflict: "id" });
+  if (pe) {
+    await admin.auth.admin.deleteUser(id).catch(() => undefined);
+    throw fromDbError(pe);
+  }
+  await audit(actor, "staff.create", id, { login: input.login, role: input.role });
+  return { id, generatedPassword: input.password ? null : password };
 }
 
-export async function resetStaffPassword(
-  uid: string,
-  raw: unknown,
-  actor: SessionUser,
-): Promise<{ generatedPassword: string | null }> {
-  const parsed = passwordResetInput.safeParse(raw);
-  if (!parsed.success) throw invalid(parsed.error);
-  const snap = await adminDb().collection("users").doc(uid).get();
-  if (!snap.exists) throw new ApiError(404, "not-found", "This account no longer exists.");
-  const password = parsed.data.password || newPassword();
-  await adminAuth().updateUser(uid, { password });
-  await adminAuth().revokeRefreshTokens(uid);
-  await writeAuditLog({ action: "staff.password-reset", actorId: actor.uid, actorName: actor.displayName, targetType: "users", targetId: uid });
+export async function updateStaff(id: string, body: unknown, actor: SessionUser): Promise<{ ok: true }> {
+  const parsed = staffUpdateSchema.safeParse(body);
+  if (!parsed.success) throw validationError(parsed.error.issues);
+  const patch = parsed.data;
+  if (id === actor.uid && (patch.active === false || (patch.role && patch.role !== "admin"))) {
+    throw new ApiError(409, "self-lockout", "You can't remove your own admin access or deactivate yourself.");
+  }
+  const admin = supabaseAdmin();
+  const { data: existing, error: le } = await admin.from("profiles").select("id").eq("id", id).maybeSingle();
+  if (le) throw fromDbError(le);
+  if (!existing) throw new ApiError(404, "not-found", "Account not found.");
+
+  const row: { full_name?: string; phone?: string | null; role?: "admin" | "staff"; active?: boolean } = {};
+  if (patch.fullName !== undefined) row.full_name = patch.fullName;
+  if (patch.phone !== undefined) row.phone = patch.phone || null;
+  if (patch.role !== undefined) row.role = patch.role;
+  if (patch.active !== undefined) row.active = patch.active;
+  const { error } = await admin.from("profiles").update(row).eq("id", id);
+  if (error) throw fromDbError(error);
+
+  if (patch.role !== undefined || patch.active !== undefined || patch.fullName !== undefined) {
+    const { error: ae } = await admin.auth.admin.updateUserById(id, {
+      ...(patch.role !== undefined ? { app_metadata: { role: patch.role } } : {}),
+      ...(patch.fullName !== undefined ? { user_metadata: { full_name: patch.fullName } } : {}),
+      ...(patch.active !== undefined ? { ban_duration: patch.active ? "none" : BAN_FOREVER } : {}),
+    });
+    if (ae) console.error("[staff] could not update login", ae.message);
+  }
+  await audit(actor, "staff.update", id, patch);
+  return { ok: true };
+}
+
+export async function resetStaffPassword(id: string, body: unknown, actor: SessionUser): Promise<{ generatedPassword: string | null }> {
+  const parsed = passwordResetInput.safeParse(body);
+  if (!parsed.success) throw validationError(parsed.error.issues);
+  const password = parsed.data.password || generatePassword((n) => randomBytes(n));
+  const { error } = await supabaseAdmin().auth.admin.updateUserById(id, { password });
+  if (error) {
+    if (error.status === 404) throw new ApiError(404, "not-found", "Account not found.");
+    throw new ApiError(500, "server-error", "Could not change the password. Please try again.");
+  }
+  await audit(actor, "staff.password_reset", id, {});
   return { generatedPassword: parsed.data.password ? null : password };
 }

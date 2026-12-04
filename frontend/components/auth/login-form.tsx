@@ -12,7 +12,11 @@ import { Field, Input } from "@/frontend/components/ui/input";
 import { login, LoginError } from "@/frontend/lib/auth-client";
 
 const loginSchema = z.object({
-  email: z.email("Enter a valid email address").trim(),
+  email: z
+    .string()
+    .trim()
+    .min(1, "Enter your username or email")
+    .refine((v) => !/\s/.test(v), "No spaces allowed"),
   password: z.string().min(1, "Enter your password"),
 });
 
@@ -70,12 +74,13 @@ export function LoginForm() {
         )}
       </AnimatePresence>
 
-      <Field id="email" label="Email" error={errors.email?.message}>
+      <Field id="email" label="Username or email" error={errors.email?.message}>
         <Input
           id="email"
-          type="email"
+          type="text"
           autoComplete="username"
-          inputMode="email"
+          autoCapitalize="none"
+          spellCheck={false}
           autoFocus
           invalid={Boolean(errors.email)}
           aria-describedby={errors.email ? "email-error" : undefined}

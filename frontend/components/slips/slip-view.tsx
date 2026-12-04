@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, Copy, Pencil, RotateCcw, TriangleAlert, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ExternalLink, Pencil } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { SlipEditor } from "@/frontend/components/slips/slip-editor";
+import { SlipStatusBadge, fmtDateTime } from "@/frontend/components/slips/slip-status-badge";
 import { Button } from "@/frontend/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/frontend/components/ui/card";
 import { Dialog } from "@/frontend/components/ui/dialog";
@@ -11,341 +12,258 @@ import { Field } from "@/frontend/components/ui/input";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { Textarea } from "@/frontend/components/ui/textarea";
 import { useToast } from "@/frontend/components/ui/toast";
-import { useOnlineStatus } from "@/frontend/hooks/use-online-status";
 import { ApiClientError } from "@/frontend/lib/api-client";
-import { cn } from "@/frontend/lib/cn";
-import { useQueries } from "@tanstack/react-query";
-import { useSlip, useSlipAction } from "@/frontend/queries/slips";
-import { fetchProductBalances, stockKeys } from "@/frontend/queries/stock";
-import { formatQuantity } from "@/shared/conversion";
-import type { Slip, SlipLine } from "@/shared/slips";
-import { balanceId, type StockShortage } from "@/shared/stock";
-import { UNIT_LABEL } from "@/shared/units";
-import { SlipEditor } from "./slip-editor";
-import { fmtDateTime, SlipStatusBadge } from "./slip-status-badge";
+import { useAttachmentUrl, useSlip, useSlipAction, type SlipAction, type SlipDetail } from "@/frontend/queries/slips";
+import { formatQty } from "@/shared/catalog";
+import { isShortageList, type Shortage } from "@/shared/slips";
 
-export function SlipView({ id, mode }: { id: string; mode: "staff" | "admin" }) {
+const CONFIRM: Record<SlipAction, { title: string; body: string; button: string; reason?: boolean; danger?: boolean }> = {
+  submit: { title: "Send this slip to the admin?", body: "You can still cancel it until the admin finalizes it.", button: "Send to admin" },
+  cancel: { title: "Cancel this slip?", body: "The slip will be closed. Stock is not changed.", button: "Cancel slip", danger: true },
+  finalize: {
+    title: "Finalize this slip?",
+    body: "The stock on this slip will be taken out of the godowns now. If any line doesn't have enough stock, nothing is taken out.",
+    button: "Finalize and take out stock",
+  },
+  reject: { title: "Reject this slip?", body: "The staff member will see your reason. Stock is not changed.", button: "Reject", reason: true, danger: true },
+  reverse: {
+    title: "Undo this finalized slip?",
+    body: "The stock taken out by this slip will be put back into the same godowns.",
+    button: "Undo slip",
+    reason: true,
+    danger: true,
+  },
+};
+
+export function SlipView({ id, area }: { id: string; area: "admin" | "staff" }) {
   const slip = useSlip(id);
-  const [correcting, setCorrecting] = useState(false);
-  const back = mode === "admin" ? "/admin/slips" : "/staff/slips";
-
+  const [editing, setEditing] = useState(false);
   if (slip.isPending) return <Skeleton className="h-96" />;
+  if (slip.isError) return <p role="alert" className="text-danger">{slip.error.message}</p>;
   if (!slip.data) {
     return (
-      <Card className="p-8 text-center text-sm">
-        Slip not found.{" "}
-        <Link href={back} className="text-primary underline">
-          Back
+      <div className="flex flex-col items-start gap-3">
+        <p>{area === "staff" ? "This slip was not found. You can see your slips from the last 2 days." : "This slip was not found."}</p>
+        <Link href={`/${area}/slips`} className="font-medium text-primary underline">
+          Back to slips
         </Link>
-      </Card>
+      </div>
     );
   }
   const s = slip.data;
+  const canEdit = s.status === "draft" || (area === "admin" && s.status === "submitted");
 
-  if (mode === "staff" && s.status === "draft") {
-    return (
-      <div className="flex flex-col gap-4">
-        <Header slip={s} back={back} />
-        <SlipEditor slip={s} mode="staff" onDone={() => slip.refetch()} />
-      </div>
-    );
-  }
-  if (mode === "admin" && correcting) {
-    return (
-      <div className="flex flex-col gap-4">
-        <Header slip={s} back={back} />
-        <p className="rounded-control bg-warning-soft px-3 py-2 text-sm text-warning">
-          Correcting a submitted slip. The change is recorded in the audit log.
-        </p>
-        <SlipEditor
-          slip={s}
-          mode="admin"
-          onDone={() => {
-            setCorrecting(false);
-            void slip.refetch();
-          }}
-        />
-      </div>
-    );
-  }
   return (
-    <div className="flex flex-col gap-4">
-      <Header slip={s} back={back} />
-      <Details slip={s} mode={mode} onCorrect={() => setCorrecting(true)} />
+    <div className="flex flex-col gap-5">
+      <header className="flex flex-wrap items-center gap-3">
+        <Link href={`/${area}/slips`} className="inline-flex h-12 items-center gap-2 rounded-control border border-border px-4 font-medium hover:bg-surface-muted">
+          <ArrowLeft className="size-5" aria-hidden /> Slips
+        </Link>
+        <h1 className="text-2xl font-semibold">{s.slipNo}</h1>
+        <SlipStatusBadge status={s.status} />
+      </header>
+
+      {s.status === "rejected" && s.rejectedReason && <Notice tone="danger">Rejected: {s.rejectedReason}</Notice>}
+      {s.status === "reversed" && s.reversedReason && <Notice tone="warning">Undone: {s.reversedReason}</Notice>}
+
+      {editing ? (
+        <>
+          <Button variant="ghost" className="self-start" onClick={() => setEditing(false)}>
+            Stop editing
+          </Button>
+          <SlipEditor area={area} slip={s} key={s.version} onSaved={() => setEditing(false)} />
+        </>
+      ) : (
+        <>
+          <Info slip={s} area={area} />
+          {s.attachmentPath && <Attachment slip={s} />}
+          <Lines slip={s} />
+          <Actions slip={s} area={area} onEdit={canEdit ? () => setEditing(true) : undefined} />
+        </>
+      )}
     </div>
   );
 }
 
-function Header({ slip, back }: { slip: Slip; back: string }) {
+function Notice({ tone, children }: { tone: "danger" | "warning"; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-2">
-      <Link href={back} className="inline-flex w-fit items-center gap-1 text-sm text-muted hover:text-foreground">
-        <ArrowLeft className="size-4" aria-hidden /> Loading slips
-      </Link>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="font-mono text-xl font-semibold tracking-tight sm:text-2xl">{slip.slipNumber}</h1>
-        <SlipStatusBadge slip={slip} />
-      </div>
-      <p className="text-sm text-muted">
-        By {slip.staffName} · {fmtDateTime(slip.createdAt)}
-      </p>
-    </div>
+    <p role="status" className={tone === "danger" ? "rounded-control bg-danger-soft px-4 py-3 text-danger" : "rounded-control bg-warning-soft px-4 py-3 text-warning"}>
+      {children}
+    </p>
   );
 }
 
-/** Live availability per line for admins (lines on the same balance add up). */
-function useAvailability(lines: SlipLine[], enabled: boolean) {
-  const productIds = [...new Set(lines.map((l) => l.productId))];
-  const results = useQueries({
-    queries: productIds.map((pid) => ({
-      queryKey: stockKeys.balances(pid),
-      queryFn: () => fetchProductBalances(pid),
-      enabled,
-    })),
-  });
-  if (!enabled) return null;
-  const available = new Map<string, number>();
-  for (const r of results) for (const b of r.data ?? []) available.set(b.id, b.qtyMilli);
-  const required = new Map<string, number>();
-  for (const l of lines) {
-    const k = balanceId(l.productId, l.godownId, l.batchId);
-    required.set(k, (required.get(k) ?? 0) + l.qtyMilli);
-  }
-  return { available, required, loading: results.some((r) => r.isPending) };
+function Info({ slip: s, area }: { slip: SlipDetail; area: "admin" | "staff" }) {
+  const rows: [string, string | null][] = [
+    ["Created", `${fmtDateTime(s.createdAt)}${area === "admin" && s.createdByName ? ` by ${s.createdByName}` : ""}`],
+    ["Customer", s.customerName],
+    ["Vehicle", s.vehicleNo],
+    ["Notes", s.notes],
+    ["Finalized", s.finalizedAt ? `${fmtDateTime(s.finalizedAt)}${s.finalizedByName ? ` by ${s.finalizedByName}` : ""}` : null],
+  ];
+  return (
+    <Card className="p-4">
+      <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[8rem_1fr]">
+        {rows
+          .filter(([, v]) => v)
+          .map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-muted">{k}</dt>
+              <dd className="break-words">{v}</dd>
+            </div>
+          ))}
+      </dl>
+    </Card>
+  );
 }
 
-function Details({ slip, mode, onCorrect }: { slip: Slip; mode: "staff" | "admin"; onCorrect: () => void }) {
-  const router = useRouter();
+function Attachment({ slip: s }: { slip: SlipDetail }) {
+  const url = useAttachmentUrl(s.attachmentPath);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Uploaded slip</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {url.isPending ? (
+          <Skeleton className="h-64" />
+        ) : url.isError ? (
+          <p className="text-danger">{url.error.message}</p>
+        ) : (
+          <>
+            {s.attachmentType === "image" && (
+              // eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL from a private bucket
+              <img src={url.data} alt={`Photo of slip ${s.slipNo}`} className="max-h-[32rem] w-full rounded-control border border-border object-contain" />
+            )}
+            <a href={url.data} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 font-medium text-primary underline">
+              <ExternalLink className="size-4" aria-hidden /> Open {s.attachmentType === "pdf" ? "PDF" : "full photo"}
+            </a>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function Lines({ slip: s }: { slip: SlipDetail }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Tiles</CardTitle>
+      </CardHeader>
+      <CardContent>
+        {s.lines.length === 0 ? (
+          <p className="text-muted">{s.attachmentPath ? "No tiles typed in yet. The admin adds them from the uploaded slip." : "No tiles."}</p>
+        ) : (
+          <ol className="divide-y divide-border">
+            {s.lines.map((l) => (
+              <li key={l.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2.5">
+                <span>
+                  <span className="font-semibold">
+                    {l.lineNo}. {l.tileCode}
+                  </span>
+                  <span className="block text-sm text-muted">
+                    {l.companyName} · {l.sizeLabel} · {l.godownName}
+                  </span>
+                </span>
+                <span className="font-semibold tabular-nums">{formatQty(l.qty, l.unit)}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function Actions({ slip: s, area, onEdit }: { slip: SlipDetail; area: "admin" | "staff"; onEdit?: () => void }) {
   const toast = useToast();
-  const online = useOnlineStatus();
-  const action = useSlipAction(slip.id);
-  const [dialog, setDialog] = useState<"finalize" | "reject" | "reverse" | "cancel" | null>(null);
+  const act = useSlipAction();
+  const [confirm, setConfirm] = useState<SlipAction | null>(null);
   const [reason, setReason] = useState("");
-  const [shortages, setShortages] = useState<StockShortage[]>([]);
-  const isAdmin = mode === "admin";
-  const availability = useAvailability(slip.lines, isAdmin && slip.status === "submitted");
+  const [shortages, setShortages] = useState<Shortage[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const shortKeys = new Set(
-    availability
-      ? [...availability.required].filter(([k, req]) => req > (availability.available.get(k) ?? 0)).map(([k]) => k)
-      : [],
-  );
+  const admin = area === "admin";
+  const available: SlipAction[] = [];
+  if (admin && (s.status === "submitted" || s.status === "draft") && s.lines.length > 0) available.push("finalize");
+  if (s.status === "draft") available.push("submit");
+  if (admin && s.status === "submitted") available.push("reject");
+  if (s.status === "draft" || s.status === "submitted") available.push("cancel");
+  if (admin && s.status === "finalized") available.push("reverse");
 
-  async function run(kind: "submit" | "cancel" | "duplicate" | "reject" | "finalize" | "reverse") {
+  async function run(action: SlipAction) {
+    setError(null);
+    setShortages(null);
     try {
-      const res = await action.mutateAsync({ action: kind, body: kind === "reject" || kind === "reverse" ? { reason } : undefined });
-      setDialog(null);
+      const res = await act.mutateAsync({ action, id: s.id, version: s.version, reason: reason.trim() });
+      setConfirm(null);
       setReason("");
-      const msg = {
-        submit: "Submitted.",
-        cancel: "Slip cancelled.",
-        duplicate: "Copied into a new draft.",
-        reject: "Slip rejected.",
-        finalize: "Slip finalized — stock deducted.",
-        reverse: "Slip reversed — stock added back.",
-      }[kind];
-      toast.success(msg);
-      if (kind === "duplicate") router.push(`/staff/slips/${res.id}`);
-    } catch (error) {
-      if (error instanceof ApiClientError && error.code === "insufficient-stock" && Array.isArray(error.details)) {
-        setShortages(error.details as StockShortage[]);
-        setDialog(null);
-      }
-      toast.error(error instanceof ApiClientError ? error.message : "Action failed.");
+      toast.success(`Slip ${res.slip_no}: done.`);
+    } catch (err) {
+      setConfirm(null);
+      if (err instanceof ApiClientError && err.code === "insufficient-stock" && isShortageList(err.details)) setShortages(err.details);
+      setError(err instanceof Error ? err.message : "Something went wrong.");
     }
   }
 
-  const needsReason = dialog === "reject" || dialog === "reverse";
-
+  if (available.length === 0 && !onEdit) return null;
+  const c = confirm ? CONFIRM[confirm] : null;
   return (
-    <>
-      {slip.status === "rejected" && slip.rejectionReason && (
-        <p className="flex items-start gap-2 rounded-control bg-danger-soft px-3 py-2 text-sm text-danger">
-          <XCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
-          Rejected by {slip.rejectedByName}: {slip.rejectionReason}
-        </p>
-      )}
-      {slip.reversedAt && (
-        <p className="flex items-start gap-2 rounded-control bg-warning-soft px-3 py-2 text-sm text-warning">
-          <RotateCcw className="mt-0.5 size-4 shrink-0" aria-hidden />
-          Reversed by {slip.reversedByName} on {fmtDateTime(slip.reversedAt)}: {slip.reversalReason}
-        </p>
-      )}
-      {shortages.length > 0 && (
-        <div className="rounded-control bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">
+    <div className="flex flex-col gap-3">
+      {error && (
+        <div role="alert" className="flex flex-col gap-2 rounded-control bg-danger-soft px-4 py-3 text-danger">
           <p className="flex items-center gap-2 font-medium">
-            <TriangleAlert className="size-4" aria-hidden /> Not enough stock — nothing was deducted:
+            <AlertTriangle className="size-5" aria-hidden /> {error}
           </p>
-          <ul className="mt-1 list-disc pl-6">
-            {shortages.map((s) => (
-              <li key={`${s.productId}-${s.godownId}-${s.batchId}`}>
-                {s.productName} at {s.godownName}
-                {s.batchCode ? ` (batch ${s.batchCode})` : ""}: needs {formatQuantity(s.requiredMilli, s.primaryUnit)}, available{" "}
-                {formatQuantity(s.availableMilli, s.primaryUnit)}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-1">Reject the slip or correct the quantities, then finalize.</p>
+          {shortages && (
+            <ul className="list-inside list-disc">
+              {shortages.map((x) => (
+                <li key={`${x.product_id}-${x.godown_id}`}>
+                  {x.tile_code} in {x.godown}: need {formatQty(Number(x.needed), x.unit)}, only {formatQty(Number(x.available), x.unit)} there
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
-
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Products ({slip.lines.length})</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ol className="divide-y divide-border">
-              {slip.lines.map((l, i) => {
-                const key = balanceId(l.productId, l.godownId, l.batchId);
-                const short = shortKeys.has(key);
-                const avail = availability?.available.get(key) ?? 0;
-                return (
-                  <li key={i} className={cn("flex items-start gap-3 py-3", short && "rounded-control bg-danger-soft px-2")}>
-                    <span className="tabular mt-0.5 w-5 shrink-0 text-xs text-muted">{i + 1}.</span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{l.productName}</p>
-                      <p className="truncate text-xs text-muted">
-                        <span className="font-mono">{l.tileCode}</span> · {l.godownName} · {l.batchCode ? `Batch ${l.batchCode}` : "No batch"}
-                      </p>
-                      {availability && !availability.loading && (
-                        <p className={cn("text-xs", short ? "font-medium text-danger" : "text-muted")}>
-                          Available now: {formatQuantity(avail, l.primaryUnit)}
-                          {short && " — not enough"}
-                        </p>
-                      )}
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <p className="tabular text-sm font-semibold">
-                        {l.entered.qty} {UNIT_LABEL[l.entered.unit].many}
-                      </p>
-                      {l.entered.unit !== l.primaryUnit && (
-                        <p className="tabular text-xs text-muted">= {formatQuantity(l.qtyMilli, l.primaryUnit)}</p>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-          </CardContent>
-        </Card>
-
-        <div className="flex flex-col gap-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Details</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-                <dt className="text-muted">Customer</dt>
-                <dd>{slip.customerName || "—"}</dd>
-                <dt className="text-muted">Vehicle</dt>
-                <dd className="font-mono">{slip.vehicleNumber || "—"}</dd>
-                <dt className="text-muted">Submitted</dt>
-                <dd>{fmtDateTime(slip.submittedAt)}</dd>
-                {slip.finalizedAt && (
-                  <>
-                    <dt className="text-muted">Finalized</dt>
-                    <dd>
-                      {fmtDateTime(slip.finalizedAt)} by {slip.finalizedByName}
-                    </dd>
-                  </>
-                )}
-                {slip.correctedByName && (
-                  <>
-                    <dt className="text-muted">Corrected</dt>
-                    <dd>by {slip.correctedByName}</dd>
-                  </>
-                )}
-              </dl>
-              {slip.remarks && <p className="mt-3 text-sm whitespace-pre-wrap text-muted">{slip.remarks}</p>}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="flex flex-col gap-2 pt-5">
-              {isAdmin && slip.status === "submitted" && (
-                <>
-                  <Button onClick={() => setDialog("finalize")} disabled={!online || (availability?.loading ?? true) || shortKeys.size > 0}>
-                    <CheckCircle2 className="size-4" aria-hidden /> Finalize & deduct stock
-                  </Button>
-                  {shortKeys.size > 0 && <p className="text-xs text-danger">Some lines exceed available stock.</p>}
-                  <Button variant="outline" onClick={onCorrect} disabled={!online}>
-                    <Pencil className="size-4" aria-hidden /> Correct lines
-                  </Button>
-                  <Button variant="ghost" onClick={() => setDialog("reject")} disabled={!online}>
-                    <XCircle className="size-4" aria-hidden /> Reject
-                  </Button>
-                </>
-              )}
-              {isAdmin && slip.status === "finalized" && !slip.reversedAt && (
-                <Button variant="outline" onClick={() => setDialog("reverse")} disabled={!online}>
-                  <RotateCcw className="size-4" aria-hidden /> Reverse (add stock back)
-                </Button>
-              )}
-              {!isAdmin && slip.status === "submitted" && (
-                <Button variant="outline" onClick={() => setDialog("cancel")} disabled={!online}>
-                  Cancel slip
-                </Button>
-              )}
-              {!isAdmin && ["rejected", "cancelled", "finalized"].includes(slip.status) && (
-                <Button variant="outline" onClick={() => run("duplicate")} loading={action.isPending} disabled={!online}>
-                  <Copy className="size-4" aria-hidden /> Copy into new draft
-                </Button>
-              )}
-              {!online && <p className="text-xs text-danger">Offline — actions are disabled.</p>}
-              {slip.status === "submitted" && !isAdmin && (
-                <p className="text-xs text-muted">Waiting for an administrator. Stock is only deducted when the slip is finalized.</p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+      <div className="flex flex-wrap gap-2">
+        {available.map((a) => (
+          <Button key={a} size="lg" variant={a === "finalize" || a === "submit" ? "primary" : "outline"} className={CONFIRM[a].danger ? "text-danger" : undefined} onClick={() => setConfirm(a)}>
+            {CONFIRM[a].button}
+          </Button>
+        ))}
+        {onEdit && (
+          <Button size="lg" variant="outline" onClick={onEdit}>
+            <Pencil className="size-4" aria-hidden /> {s.lines.length === 0 && admin ? "Type in the tiles" : "Edit slip"}
+          </Button>
+        )}
       </div>
-
       <Dialog
-        open={dialog !== null}
-        onClose={() => setDialog(null)}
-        dismissible={!action.isPending}
-        title={
-          dialog === "finalize"
-            ? `Finalize ${slip.slipNumber}?`
-            : dialog === "reject"
-              ? "Reject this slip?"
-              : dialog === "reverse"
-                ? "Reverse this slip?"
-                : "Cancel this slip?"
-        }
-        description={
-          dialog === "finalize"
-            ? `Stock for all ${slip.lines.length} line(s) is deducted now. This can't be edited afterwards (only reversed).`
-            : dialog === "reverse"
-              ? "All quantities on this slip are added back to stock. The slip stays on record as reversed."
-              : dialog === "cancel"
-                ? "The slip is withdrawn. Stock is not affected."
-                : "The staff member will see your reason. Stock is not affected."
-        }
+        open={Boolean(confirm)}
+        onClose={() => setConfirm(null)}
+        dismissible={!act.isPending}
+        title={c?.title ?? ""}
+        description={c?.body}
         footer={
-          <>
-            <Button variant="outline" onClick={() => setDialog(null)} disabled={action.isPending}>
-              Back
-            </Button>
-            <Button
-              variant={dialog === "finalize" ? "primary" : "danger"}
-              loading={action.isPending}
-              disabled={needsReason && reason.trim().length < 3}
-              onClick={() => dialog && run(dialog)}
-            >
-              {dialog === "finalize" ? "Finalize" : dialog === "reject" ? "Reject" : dialog === "reverse" ? "Reverse" : "Cancel slip"}
-            </Button>
-          </>
+          confirm && (
+            <>
+              <Button variant="outline" onClick={() => setConfirm(null)} disabled={act.isPending}>
+                Go back
+              </Button>
+              <Button variant={c?.danger ? "danger" : "primary"} loading={act.isPending} disabled={Boolean(c?.reason) && reason.trim().length < 3} onClick={() => void run(confirm)}>
+                {c?.button}
+              </Button>
+            </>
+          )
         }
       >
-        {needsReason && (
-          <Field id="action-reason" label="Reason">
-            <Textarea id="action-reason" data-autofocus="" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} />
+        {c?.reason && (
+          <Field id="slip-reason" label="Reason">
+            <Textarea id="slip-reason" data-autofocus className="text-base" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         )}
       </Dialog>
-    </>
+    </div>
   );
 }

@@ -1,292 +1,206 @@
 "use client";
 
-import { Plus, Send, Trash2, Truck } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { ProductFinder } from "@/frontend/components/products/product-finder";
 import { Button } from "@/frontend/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/frontend/components/ui/card";
+import { Card } from "@/frontend/components/ui/card";
+import { Dialog } from "@/frontend/components/ui/dialog";
 import { Field, Input } from "@/frontend/components/ui/input";
+import { Select } from "@/frontend/components/ui/select";
 import { Textarea } from "@/frontend/components/ui/textarea";
 import { useToast } from "@/frontend/components/ui/toast";
-import { useOnlineStatus } from "@/frontend/hooks/use-online-status";
-import { ApiClientError } from "@/frontend/lib/api-client";
-import { cn } from "@/frontend/lib/cn";
-import { useSaveSlip } from "@/frontend/queries/slips";
-import { formatQuantity } from "@/shared/conversion";
-import { MAX_SLIP_LINES, type Slip } from "@/shared/slips";
-import { UNIT_LABEL } from "@/shared/units";
-import { ProductPicker, type DraftLine } from "./product-picker";
+import { fetchProduct, type ProductRow } from "@/frontend/queries/inventory";
+import { useMasterList } from "@/frontend/queries/master-data";
+import { useCreateSlip, useUpdateSlip, type SlipDetail } from "@/frontend/queries/slips";
+import { isUuid, UNIT_LABEL, type StockUnit } from "@/shared/catalog";
+import { checkSlipLines, MAX_SLIP_LINES, normalizeVehicle, type SlipLineDraft } from "@/shared/slips";
 
-function fromSlip(slip: Slip): DraftLine[] {
-  return slip.lines.map((l, i) => ({
-    key: `${i}-${l.productId}-${l.godownId}-${l.batchId ?? ""}`,
-    productId: l.productId,
-    godownId: l.godownId,
-    batchId: l.batchId,
-    qty: l.entered.qty,
-    unit: l.entered.unit,
-    productName: l.productName,
-    tileCode: l.tileCode,
-    godownName: l.godownName,
-    batchCode: l.batchCode,
-    summary:
-      l.entered.unit === l.primaryUnit
-        ? ""
-        : `= ${formatQuantity(l.qtyMilli, l.primaryUnit)}`,
-  }));
+function lineFrom(p: Pick<ProductRow, "id" | "tileCode" | "companyName" | "sizeLabel" | "unit" | "sqftPerPiece">, godownId = ""): SlipLineDraft {
+  return {
+    key: crypto.randomUUID(),
+    productId: p.id,
+    tileCode: p.tileCode,
+    companyName: p.companyName,
+    sizeLabel: p.sizeLabel,
+    stockUnit: p.unit,
+    sqftPerPiece: p.sqftPerPiece,
+    godownId,
+    qtyText: "",
+    unit: p.unit,
+  };
 }
 
-interface Props {
-  slip?: Slip;
-  /** "staff" edits own drafts; "admin" corrects a submitted slip. */
-  mode: "staff" | "admin";
-  onDone?: () => void;
-}
-
-export function SlipEditor({ slip, mode, onDone }: Props) {
+/**
+ * Create or edit a loading slip: add tiles, choose the godown and quantity
+ * for each, then send it to the admin (or keep it as a draft). Stock is not
+ * touched until an admin finalizes the slip.
+ */
+export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; slip?: SlipDetail; onSaved?: () => void }) {
   const router = useRouter();
+  const params = useSearchParams();
   const toast = useToast();
-  const online = useOnlineStatus();
-  const save = useSaveSlip(slip?.id ?? null);
-  const [customerName, setCustomerName] = useState(slip?.customerName ?? "");
-  const [vehicleNumber, setVehicleNumber] = useState(slip?.vehicleNumber ?? "");
-  const [remarks, setRemarks] = useState(slip?.remarks ?? "");
-  const [lines, setLines] = useState<DraftLine[]>(slip ? fromSlip(slip) : []);
-  const [problems, setProblems] = useState<Record<number, string>>({});
-  const [picking, setPicking] = useState(false);
-  const [pendingAction, setPendingAction] = useState<"save" | "submit" | null>(
-    null,
-  );
+  const godowns = (useMasterList("godowns").data ?? []).filter((g) => g.status === "active");
+  const create = useCreateSlip();
+  const update = useUpdateSlip();
 
-  async function persist(submit: boolean) {
-    setPendingAction(submit ? "submit" : "save");
-    setProblems({});
+  const [lines, setLines] = useState<SlipLineDraft[]>(() =>
+    (slip?.lines ?? []).map((l) => ({
+      key: String(l.id),
+      productId: l.productId,
+      tileCode: l.tileCode,
+      companyName: l.companyName,
+      sizeLabel: l.sizeLabel,
+      stockUnit: l.stockUnit,
+      sqftPerPiece: l.sqftPerPiece,
+      godownId: l.godownId,
+      qtyText: String(l.qty),
+      unit: l.unit,
+    })),
+  );
+  const [customerName, setCustomerName] = useState(slip?.customerName ?? "");
+  const [vehicleNo, setVehicleNo] = useState(slip?.vehicleNo ?? "");
+  const [notes, setNotes] = useState(slip?.notes ?? "");
+  const [errors, setErrors] = useState<Map<string, string>>(new Map());
+  const [formError, setFormError] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+
+  // One godown? Pick it for every line automatically.
+  const onlyGodown = godowns.length === 1 ? godowns[0]!.id : "";
+
+  // "Add to a new slip" from the inventory page: ?product=<id>
+  const prefilled = useRef(false);
+  useEffect(() => {
+    const id = params.get("product");
+    if (slip || prefilled.current || !isUuid(id)) return;
+    prefilled.current = true;
+    void fetchProduct(id).then((p) => {
+      if (p) setLines((ls) => (ls.length ? ls : [lineFrom(p, onlyGodown)]));
+    });
+  }, [params, slip, onlyGodown]);
+
+  const patch = (key: string, change: Partial<SlipLineDraft>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...change } : l)));
+
+  async function save(submit: boolean) {
+    setFormError(null);
+    const checked = checkSlipLines(lines.map((l) => (l.godownId || !onlyGodown ? l : { ...l, godownId: onlyGodown })));
+    setErrors(checked.errors);
+    if (lines.length === 0 && !slip?.attachmentPath) return setFormError("Add at least one tile.");
+    if (checked.errors.size) return setFormError(checked.errors.get("_form") ?? "Fix the lines marked in red.");
+    const fields = { customerName: customerName.trim(), vehicleNo: normalizeVehicle(vehicleNo), notes: notes.trim() };
     try {
-      const res = await save.mutateAsync({
-        customerName,
-        vehicleNumber,
-        remarks,
-        lines: lines.map(({ productId, godownId, batchId, qty, unit }) => ({
-          productId,
-          godownId,
-          batchId,
-          qty,
-          unit,
-        })),
-        submit: mode === "staff" ? submit : undefined,
-      });
-      if (mode === "admin") {
-        toast.success("Slip corrected.");
-        console.log("admin slip correction done, calling onDone", { res });
-        onDone?.();
-      } else {
-        toast.success(submit ? "Slip submitted for approval." : "Draft saved.");
-        router.replace(`/${mode}/slips/${res.id}`);
-        if (slip) onDone?.();
-      }
-    } catch (error) {
-      if (
-        error instanceof ApiClientError &&
-        error.code === "invalid-lines" &&
-        Array.isArray(error.details)
-      ) {
-        setProblems(
-          Object.fromEntries(
-            (error.details as Array<{ index: number; message: string }>).map(
-              (p) => [p.index, p.message],
-            ),
-          ),
-        );
-      }
-      toast.error(
-        error instanceof ApiClientError
-          ? error.message
-          : "Could not save the slip.",
-      );
-    } finally {
-      setPendingAction(null);
+      const res = slip
+        ? await update.mutateAsync({ id: slip.id, version: slip.version, items: checked.payload, submit, ...fields })
+        : await create.mutateAsync({ items: checked.payload, submit, ...fields });
+      toast.success(submit ? `Slip ${res.slip_no} sent to the admin.` : `Slip ${res.slip_no} saved.`);
+      if (slip && onSaved) onSaved();
+      else router.replace(`/${area}/slips/${res.id}`);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not save the slip.");
     }
   }
 
-  const busy = save.isPending;
+  const busy = create.isPending || update.isPending;
+  const canSubmit = !slip || slip.status === "draft";
 
   return (
-    <div className="flex flex-col gap-5 pb-24">
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Truck className="size-4 text-primary" aria-hidden /> Dispatch
-            details
-          </CardTitle>
-          <CardDescription>All optional.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <Field id="slip-customer" label="Customer name">
-            <Input
-              id="slip-customer"
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
-              maxLength={80}
-            />
-          </Field>
-          <Field id="slip-vehicle" label="Vehicle number">
-            <Input
-              id="slip-vehicle"
-              value={vehicleNumber}
-              onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
-              maxLength={20}
-              placeholder="MH12 AB 1234"
-            />
-          </Field>
-          <div className="sm:col-span-2">
-            <Field id="slip-remarks" label="Remarks">
-              <Textarea
-                id="slip-remarks"
-                rows={2}
-                value={remarks}
-                onChange={(e) => setRemarks(e.target.value)}
-                maxLength={500}
-              />
-            </Field>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="flex-row items-start justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <CardTitle>Products</CardTitle>
-            <CardDescription>
-              {lines.length} of {MAX_SLIP_LINES} lines
-            </CardDescription>
-          </div>
-          <Button
-            size="sm"
-            onClick={() => setPicking(true)}
-            disabled={lines.length >= MAX_SLIP_LINES}
-          >
-            <Plus className="size-4" aria-hidden /> Add product
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {lines.length === 0 ? (
-            <button
-              type="button"
-              onClick={() => setPicking(true)}
-              className="w-full rounded-control border border-dashed border-border py-8 text-sm text-muted hover:bg-surface-muted"
-            >
-              No products yet — tap to add the first one
-            </button>
-          ) : (
-            <ol className="divide-y divide-border">
-              {lines.map((l, i) => (
-                <li
-                  key={l.key}
-                  className={cn(
-                    "flex items-start gap-3 py-3",
-                    problems[i] && "rounded-control bg-danger-soft px-2",
+    <div className="flex flex-col gap-5">
+      <Card className="flex flex-col gap-3 p-4">
+        <h2 className="text-lg font-semibold">Tiles on this slip</h2>
+        {lines.length === 0 ? (
+          <p className="text-muted">No tiles yet. Tap “Add a tile”.</p>
+        ) : (
+          <ol className="flex flex-col gap-3">
+            {lines.map((l, i) => {
+              const convertible = l.stockUnit === "sqft" && l.sqftPerPiece !== null;
+              const err = errors.get(l.key);
+              return (
+                <li key={l.key} className={`rounded-card border p-3 ${err ? "border-danger" : "border-border"}`}>
+                  <div className="mb-2 flex items-start justify-between gap-2">
+                    <p className="text-base font-semibold">
+                      {i + 1}. {l.tileCode}
+                      <span className="block text-sm font-normal text-muted">
+                        {l.companyName} · {l.sizeLabel}
+                      </span>
+                    </p>
+                    <Button variant="ghost" size="icon" aria-label={`Remove ${l.tileCode}`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
+                      <Trash2 className="size-5 text-danger" aria-hidden />
+                    </Button>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-[1fr_10rem_auto]">
+                    <Select aria-label={`Godown for ${l.tileCode}`} className="h-12 text-base" value={l.godownId || onlyGodown} onChange={(e) => patch(l.key, { godownId: e.target.value })}>
+                      <option value="">Choose godown…</option>
+                      {godowns.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}
+                        </option>
+                      ))}
+                    </Select>
+                    <Input aria-label={`Quantity of ${l.tileCode}`} className="h-12 text-base" inputMode="decimal" placeholder="Quantity" value={l.qtyText} onChange={(e) => patch(l.key, { qtyText: e.target.value })} />
+                    {convertible ? (
+                      <Select aria-label={`Unit for ${l.tileCode}`} className="h-12 text-base" value={l.unit} onChange={(e) => patch(l.key, { unit: e.target.value as StockUnit })}>
+                        <option value="sqft">{UNIT_LABEL.sqft}</option>
+                        <option value="piece">{UNIT_LABEL.piece}</option>
+                      </Select>
+                    ) : (
+                      <span className="flex h-12 items-center px-2 text-muted">{UNIT_LABEL[l.stockUnit]}</span>
+                    )}
+                  </div>
+                  {err && (
+                    <p role="alert" className="mt-2 text-sm text-danger">
+                      {err}
+                    </p>
                   )}
-                >
-                  <span className="tabular mt-0.5 w-5 shrink-0 text-xs text-muted">
-                    {i + 1}.
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">
-                      {l.productName}
-                    </p>
-                    <p className="truncate text-xs text-muted">
-                      <span className="font-mono">{l.tileCode}</span> ·{" "}
-                      {l.godownName} ·{" "}
-                      {l.batchCode ? `Batch ${l.batchCode}` : "No batch"}
-                    </p>
-                    {problems[i] && (
-                      <p className="mt-1 text-xs text-danger">{problems[i]}</p>
-                    )}
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className="tabular text-sm font-semibold">
-                      {l.qty} {UNIT_LABEL[l.unit].many}
-                    </p>
-                    {l.summary && (
-                      <p className="tabular text-xs text-muted">{l.summary}</p>
-                    )}
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="-my-1 size-8"
-                    aria-label={`Remove ${l.productName}`}
-                    onClick={() => {
-                      setLines(lines.filter((x) => x.key !== l.key));
-                      setProblems({});
-                    }}
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
                 </li>
-              ))}
-            </ol>
-          )}
-        </CardContent>
+              );
+            })}
+          </ol>
+        )}
+        <Button variant="outline" size="lg" className="self-start" disabled={lines.length >= MAX_SLIP_LINES} onClick={() => setPicking(true)}>
+          <Plus className="size-5" aria-hidden /> Add a tile
+        </Button>
       </Card>
 
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 px-4 py-3 backdrop-blur lg:left-56">
-        <div className="mx-auto flex max-w-5xl flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
-          {!online && (
-            <p className="text-sm text-danger sm:mr-auto">
-              Offline — slips can&apos;t be saved until you reconnect.
-            </p>
-          )}
-          {mode === "staff" ? (
-            <>
-              <Button
-                variant="outline"
-                onClick={() => persist(false)}
-                loading={pendingAction === "save"}
-                disabled={!online || busy}
-              >
-                Save draft
-              </Button>
-
-              <Button
-                onClick={() => persist(true)}
-                loading={pendingAction === "submit"}
-                disabled={!online || busy || lines.length === 0}
-              >
-                <Send className="size-4" aria-hidden /> Submit
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button variant="outline" onClick={onDone} disabled={busy}>
-                Cancel
-              </Button>
-              <Button
-                onClick={() => persist(false)}
-                loading={busy}
-                disabled={!online || lines.length === 0}
-              >
-                Save correction
-              </Button>
-            </>
-          )}
+      <Card className="grid gap-4 p-4 sm:grid-cols-2">
+        <Field id="slip-customer" label="Customer name (optional)">
+          <Input id="slip-customer" className="h-12 text-base" maxLength={80} value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
+        </Field>
+        <Field id="slip-vehicle" label="Vehicle number (optional)">
+          <Input id="slip-vehicle" className="h-12 text-base uppercase" maxLength={20} value={vehicleNo} onChange={(e) => setVehicleNo(e.target.value)} />
+        </Field>
+        <div className="sm:col-span-2">
+          <Field id="slip-notes" label="Notes (optional)">
+            <Textarea id="slip-notes" className="text-base" maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />
+          </Field>
         </div>
+      </Card>
+
+      {formError && (
+        <p role="alert" className="rounded-control bg-danger-soft px-4 py-3 text-danger">
+          {formError}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {canSubmit && (
+          <Button size="lg" loading={busy} onClick={() => void save(true)}>
+            Send to admin
+          </Button>
+        )}
+        <Button size="lg" variant={canSubmit ? "outline" : "primary"} loading={busy} onClick={() => void save(false)}>
+          {canSubmit ? "Save as draft" : "Save changes"}
+        </Button>
       </div>
 
-      <ProductPicker
-        open={picking}
-        onClose={() => setPicking(false)}
-        onAdd={(line) => {
-          setLines((ls) => [...ls, line]);
-          setProblems({});
-        }}
-      />
+      <Dialog open={picking} onClose={() => setPicking(false)} title="Add a tile" className="max-w-2xl">
+        <ProductFinder
+          autoFocus
+          onPick={(p) => {
+            setLines((ls) => [...ls, lineFrom(p, onlyGodown)]);
+            setPicking(false);
+          }}
+        />
+      </Dialog>
     </div>
   );
 }

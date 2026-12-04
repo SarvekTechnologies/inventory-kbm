@@ -14,7 +14,7 @@ export function UserMenu({ displayName, role }: { displayName: string; role: Rol
   async function handleSignOut() {
     setSigningOut(true);
     await logout();
-    // Full load: local Firestore data was wiped, start clean.
+    // Full load: start clean after sign-out (no cached data from the previous user).
     hardNavigate("/login");
   }
 

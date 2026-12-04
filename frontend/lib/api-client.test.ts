@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/frontend/lib/firebase", () => ({ getClientFirebase: () => ({ appCheck: null }) }));
 
 describe("apiFetch offline guard", () => {
   afterEach(() => {

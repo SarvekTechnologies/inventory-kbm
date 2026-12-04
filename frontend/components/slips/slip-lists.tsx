@@ -1,212 +1,156 @@
 "use client";
 
-import { ClipboardList, Plus, RefreshCw, Search } from "lucide-react";
+import { FileText, Paperclip, Plus, RefreshCw, Upload } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { SlipStatusBadge, fmtDateTime } from "@/frontend/components/slips/slip-status-badge";
 import { Button } from "@/frontend/components/ui/button";
 import { Card } from "@/frontend/components/ui/card";
-import { Input } from "@/frontend/components/ui/input";
-import { Select } from "@/frontend/components/ui/select";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { cn } from "@/frontend/lib/cn";
-import { useMasterList } from "@/frontend/queries/master-data";
-import { useAdminSlips, useMySlips, usePendingSlipCount } from "@/frontend/queries/slips";
-import { useStaffList } from "@/frontend/queries/staff";
-import type { MasterRecord } from "@/shared/master-data";
-import { EMPTY_SLIP_FILTERS, SLIP_STATUS_LABEL, SLIP_STATUSES, type Slip, type SlipFilters, type SlipStatus } from "@/shared/slips";
-import { fmtDateTime, SlipStatusBadge } from "./slip-status-badge";
+import { useSlipList, type SlipSummary } from "@/frontend/queries/slips";
+import { SLIP_STATUS_LABEL, STAFF_SLIP_DAYS, type SlipStatus } from "@/shared/slips";
 
-function SlipRow({ slip, href, showStaff }: { slip: Slip; href: string; showStaff: boolean }) {
-  return (
-    <li>
-      <Link
-        href={href}
-        className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-      >
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-sm font-semibold">{slip.slipNumber}</span>
-            <SlipStatusBadge slip={slip} />
-          </div>
-          <p className="truncate text-xs text-muted">
-            {showStaff && `${slip.staffName} · `}
-            {slip.lines.length} item{slip.lines.length === 1 ? "" : "s"}
-            {slip.customerName && ` · ${slip.customerName}`}
-            {slip.vehicleNumber && ` · ${slip.vehicleNumber}`}
-          </p>
-        </div>
-        <span className="shrink-0 text-right text-xs text-muted">{fmtDateTime(slip.submittedAt ?? slip.createdAt)}</span>
-      </Link>
-    </li>
-  );
-}
+const ADMIN_TABS: { value: SlipStatus | ""; label: string }[] = [
+  { value: "submitted", label: SLIP_STATUS_LABEL.submitted },
+  { value: "draft", label: "Drafts" },
+  { value: "finalized", label: "Finalized" },
+  { value: "", label: "All" },
+];
 
-function ListBody({
-  q,
-  hrefFor,
-  showStaff,
-  empty,
-}: {
-  q: ReturnType<typeof useMySlips>;
-  hrefFor: (s: Slip) => string;
-  showStaff: boolean;
-  empty: string;
-}) {
-  const items = q.data?.pages.flatMap((p) => p.items) ?? [];
-  if (q.isPending) return <Skeleton className="h-64" />;
-  if (q.isError)
-    return (
-      <Card className="flex flex-col items-center gap-3 p-8 text-center text-sm">
-        Could not load slips.
-        <Button size="sm" variant="outline" onClick={() => q.refetch()}>
-          <RefreshCw className="size-4" aria-hidden /> Retry
-        </Button>
-      </Card>
-    );
-  if (items.length === 0) return <Card className="p-8 text-center text-sm text-muted">{empty}</Card>;
+/** Staff: their own slips from the last two days. */
+export function MySlips() {
   return (
-    <>
-      <Card className="overflow-hidden">
-        <ul className="divide-y divide-border">
-          {items.map((s) => (
-            <SlipRow key={s.id} slip={s} href={hrefFor(s)} showStaff={showStaff} />
-          ))}
-        </ul>
-      </Card>
-      {q.hasNextPage ? (
-        <Button variant="outline" className="self-center" onClick={() => q.fetchNextPage()} loading={q.isFetchingNextPage}>
-          Load more
-        </Button>
-      ) : (
-        <p className="text-center text-xs text-muted">End of list</p>
-      )}
-    </>
-  );
-}
-
-function Heading({ title, subtitle, action }: { title: string; subtitle: string; action?: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div className="flex items-start gap-3">
-        <span className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-control bg-info-soft text-primary">
-          <ClipboardList className="size-5" aria-hidden />
-        </span>
+    <div className="flex flex-col gap-4">
+      <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-          <p className="text-sm text-muted">{subtitle}</p>
+          <h1 className="text-2xl font-semibold">My slips</h1>
+          <p className="text-muted">Slips you made in the last {STAFF_SLIP_DAYS} days.</p>
         </div>
-      </div>
-      {action}
+        <NewSlipButtons base="/staff" />
+      </header>
+      <SlipList scope="mine" status="" base="/staff" />
     </div>
   );
 }
 
-/** Staff: own slips with status tabs. */
-export function MySlips({ uid }: { uid: string }) {
-  const [status, setStatus] = useState<SlipStatus | "">("");
-  const q = useMySlips(uid, status);
+/** Admin: every slip, waiting ones first. */
+export function AdminSlips() {
+  const [status, setStatus] = useState<SlipStatus | "">("submitted");
   return (
     <div className="flex flex-col gap-4">
-      <Heading
-        title="My loading slips"
-        subtitle="Stock is deducted only when an administrator finalizes a slip."
-        action={
-          <Link
-            href="/staff/slips/new"
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
-          >
-            <Plus className="size-4" aria-hidden /> New slip
-          </Link>
-        }
-      />
-      <div role="tablist" aria-label="Status" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
-        {(["", ...SLIP_STATUSES] as const).map((s) => (
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">Loading slips</h1>
+          <p className="text-muted">Check each slip, then finalize it to take the stock out.</p>
+        </div>
+        <NewSlipButtons base="/admin" />
+      </header>
+      <div role="tablist" aria-label="Slip status" className="flex flex-wrap gap-2">
+        {ADMIN_TABS.map((t) => (
           <button
-            key={s || "all"}
+            key={t.value || "all"}
             role="tab"
-            aria-selected={status === s}
-            onClick={() => setStatus(s)}
+            type="button"
+            aria-selected={status === t.value}
+            onClick={() => setStatus(t.value)}
             className={cn(
-              "shrink-0 rounded-full px-3 py-1.5 text-sm font-medium transition-colors",
-              status === s ? "bg-primary text-primary-foreground" : "bg-surface-muted text-muted hover:text-foreground",
+              "h-11 rounded-control border px-4 font-medium transition-colors",
+              status === t.value ? "border-primary bg-primary text-primary-foreground" : "border-border bg-surface hover:bg-surface-muted",
             )}
           >
-            {s ? SLIP_STATUS_LABEL[s] : "All"}
+            {t.label}
           </button>
         ))}
       </div>
-      <ListBody q={q} hrefFor={(s) => `/staff/slips/${s.id}`} showStaff={false} empty="No slips here yet." />
+      <SlipList scope="all" status={status} base="/admin" />
     </div>
   );
 }
 
-/** Admin: every slip, filterable. Defaults to submitted (awaiting review). */
-export function AdminSlips() {
-  const [filters, setFilters] = useState<SlipFilters>({ ...EMPTY_SLIP_FILTERS, status: "submitted" });
-  const [number, setNumber] = useState("");
-  const q = useAdminSlips(filters);
-  const pending = usePendingSlipCount(true);
-  const staff = useStaffList();
-  const godowns = useMasterList("godowns");
-
+function NewSlipButtons({ base }: { base: "/admin" | "/staff" }) {
   return (
-    <div className="flex flex-col gap-4">
-      <Heading
-        title="Loading slips"
-        subtitle={pending === null ? "Review and finalize submitted slips." : `${pending}${pending >= 100 ? "+" : ""} awaiting review.`}
-      />
-      <Card className="grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-5">
-        <form
-          className="relative sm:col-span-2 lg:col-span-1"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setFilters({ ...EMPTY_SLIP_FILTERS, slipNumber: number });
-          }}
-        >
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
-          <Input
-            value={number}
-            onChange={(e) => {
-              setNumber(e.target.value);
-              if (!e.target.value) setFilters({ ...filters, slipNumber: "" });
-            }}
-            placeholder="Slip no. (Enter)"
-            aria-label="Find slip by number"
-            className="pl-9 font-mono"
-          />
-        </form>
-        <Select aria-label="Status" value={filters.status} onChange={(e) => setFilters({ ...filters, slipNumber: "", status: e.target.value as SlipStatus | "" })}>
-          <option value="">All statuses</option>
-          {SLIP_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {SLIP_STATUS_LABEL[s]}
-            </option>
-          ))}
-        </Select>
-        <Input
-          type="date"
-          aria-label="Date"
-          value={filters.dateKey}
-          onChange={(e) => setFilters({ ...filters, slipNumber: "", dateKey: e.target.value })}
-        />
-        <Select aria-label="Staff" value={filters.staffId} onChange={(e) => setFilters({ ...filters, slipNumber: "", staffId: e.target.value })}>
-          <option value="">All staff</option>
-          {(staff.data ?? []).map((s) => (
-            <option key={s.uid} value={s.uid}>
-              {s.displayName}
-            </option>
-          ))}
-        </Select>
-        <Select aria-label="Godown" value={filters.godownId} onChange={(e) => setFilters({ ...filters, slipNumber: "", godownId: e.target.value })}>
-          <option value="">All godowns</option>
-          {(godowns.data ?? []).map((g) => (
-            <option key={g.id} value={g.id}>
-              {(g as MasterRecord<"godowns">).name}
-            </option>
-          ))}
-        </Select>
-      </Card>
-      <ListBody q={q} hrefFor={(s) => `/admin/slips/${s.id}`} showStaff empty="No slips match these filters." />
+    <div className="flex flex-wrap gap-2">
+      <Link href={`${base}/slips/new`} className="inline-flex h-12 items-center gap-2 rounded-control bg-primary px-5 font-medium text-primary-foreground hover:bg-primary-hover">
+        <Plus className="size-5" aria-hidden /> Create slip
+      </Link>
+      <Link href={`${base}/slips/upload`} className="inline-flex h-12 items-center gap-2 rounded-control border border-border bg-surface px-5 font-medium hover:bg-surface-muted">
+        <Upload className="size-5" aria-hidden /> Upload slip
+      </Link>
     </div>
+  );
+}
+
+function SlipList({ scope, status, base }: { scope: "mine" | "all"; status: SlipStatus | ""; base: string }) {
+  const list = useSlipList(scope, status);
+  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+
+  if (list.isPending) {
+    return (
+      <div className="flex flex-col gap-2">
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} className="h-20" />
+        ))}
+      </div>
+    );
+  }
+  if (list.isError) {
+    return (
+      <div role="alert" className="flex items-center gap-3 rounded-card bg-danger-soft p-4 text-danger">
+        <span className="flex-1">{list.error.message}</span>
+        <Button variant="outline" onClick={() => void list.refetch()}>
+          <RefreshCw className="size-4" aria-hidden /> Try again
+        </Button>
+      </div>
+    );
+  }
+  if (items.length === 0) {
+    return <p className="rounded-card border border-dashed border-border p-8 text-center text-muted">No slips here.</p>;
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-2">
+        {items.map((s) => (
+          <SlipItem key={s.id} slip={s} href={`${base}/slips/${s.id}`} showCreator={scope === "all"} />
+        ))}
+      </ul>
+      {list.hasNextPage && (
+        <Button variant="outline" size="lg" className="self-center" loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+          Load more
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function SlipItem({ slip: s, href, showCreator }: { slip: SlipSummary; href: string; showCreator: boolean }) {
+  return (
+    <li>
+      <Link href={href} className="block rounded-card focus-visible:outline-2 focus-visible:outline-ring">
+        <Card className="flex items-center gap-3 p-4 hover:border-primary">
+          <FileText className="size-6 shrink-0 text-primary" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <p className="flex flex-wrap items-center gap-2 text-base font-semibold">
+              {s.slipNo}
+              <SlipStatusBadge status={s.status} />
+              {s.hasAttachment && (
+                <span className="inline-flex items-center gap-1 text-xs font-normal text-muted">
+                  <Paperclip className="size-3" aria-hidden /> photo/PDF
+                </span>
+              )}
+            </p>
+            <p className="truncate text-sm text-muted">
+              {fmtDateTime(s.createdAt)}
+              {showCreator && s.createdByName ? ` · ${s.createdByName}` : ""}
+              {s.customerName ? ` · ${s.customerName}` : ""}
+              {s.vehicleNo ? ` · ${s.vehicleNo}` : ""}
+            </p>
+          </div>
+          <span className="shrink-0 text-sm text-muted">
+            {s.lineCount} {s.lineCount === 1 ? "line" : "lines"}
+          </span>
+        </Card>
+      </Link>
+    </li>
   );
 }

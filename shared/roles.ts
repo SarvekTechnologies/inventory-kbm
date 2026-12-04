@@ -12,10 +12,6 @@ export function isRole(value: unknown): value is Role {
   );
 }
 
-/** httpOnly cookie holding the Firebase session cookie. `__session` is the
- *  only cookie name Firebase Hosting / App Hosting forwards to the server. */
-export const SESSION_COOKIE = "__session";
-
 export const ROLE_HOME: Record<Role, string> = {
   admin: "/admin",
   staff: "/staff",
@@ -50,4 +46,21 @@ export function resolvePostLoginPath(role: Role, next?: string | null): string {
   }
   const pathOnly = next.split(/[?#]/)[0] ?? "";
   return pathOnly === home || pathOnly.startsWith(`${home}/`) ? next : home;
+}
+
+/**
+ * Logins can use a simple username instead of an email. Supabase Auth needs
+ * an email, so a username is stored as `<username>@kbm.local` (never mailed).
+ */
+export const USERNAME_DOMAIN = "kbm.local";
+
+export function toLoginEmail(identifier: string): string {
+  const v = identifier.trim().toLowerCase();
+  return v.includes("@") ? v : `${v}@${USERNAME_DOMAIN}`;
+}
+
+/** Shows `admin` for `admin@kbm.local`, the full address otherwise. */
+export function displayLogin(email: string | null | undefined): string {
+  if (!email) return "—";
+  return email.endsWith(`@${USERNAME_DOMAIN}`) ? email.slice(0, -USERNAME_DOMAIN.length - 1) : email;
 }

@@ -14,5 +14,5 @@ export default function Page({ params }: PageProps<"/staff/slips/[id]">) {
 
 async function View({ params }: { params: PageProps<"/staff/slips/[id]">["params"] }) {
   const { id } = await params;
-  return <SlipView id={id} mode="staff" />;
+  return <SlipView id={id} area="staff" />;
 }

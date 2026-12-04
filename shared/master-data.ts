@@ -41,24 +41,27 @@ export const sizeInput = z.object({
     .min(1, "Required")
     .max(30, "At most 30 characters")
     .regex(/^[0-9A-Za-z×*.\s-]+$/, "Use numbers and x, e.g. 2x2 or 12x18"),
+  // Not stored in Supabase (sizes sort naturally); kept optional for older code.
   sortOrder: z
     .number({ error: "Enter a number" })
     .int("Whole numbers only")
     .min(0, "0 or more")
-    .max(9999, "At most 9999"),
+    .max(9999, "At most 9999")
+    .optional(),
 });
 
 export const godownInput = z.object({
   name,
+  // `code` and `description` are not stored in Supabase; kept optional for older code.
   code: z
     .string()
     .trim()
-    .min(1, "Required")
     .max(12, "At most 12 characters")
-    .regex(/^[A-Za-z0-9-]+$/, "Letters, numbers and - only")
-    .transform((v) => v.toUpperCase()),
-  address: z.string().trim().max(300, "At most 300 characters"),
-  description: z.string().trim().max(500, "At most 500 characters"),
+    .regex(/^[A-Za-z0-9-]*$/, "Letters, numbers and - only")
+    .transform((v) => v.toUpperCase())
+    .optional(),
+  address: z.string().trim().max(300, "At most 300 characters").optional(),
+  description: z.string().trim().max(500, "At most 500 characters").optional(),
 });
 
 export const MASTER_INPUT = {

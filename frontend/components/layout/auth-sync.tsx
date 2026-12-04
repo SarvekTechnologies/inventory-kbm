@@ -1,25 +1,22 @@
 "use client";
 
-import { onAuthStateChanged } from "firebase/auth";
 import { useEffect } from "react";
-import { logout } from "@/frontend/lib/auth-client";
-import { getClientFirebase } from "@/frontend/lib/firebase";
 import { hardNavigate } from "@/frontend/lib/hard-navigate";
+import { getSupabase } from "@/frontend/lib/supabase";
 
 /**
- * Keeps the Firebase client session (used for Firestore reads under
- * Security Rules) consistent with the server session cookie. If the browser
- * has no Firebase user, or a different one, both sessions — and all local
- * data — are cleared.
+ * If this tab's session ends (signed out in another tab, expired) or a
+ * different user signs in elsewhere, reload into the sign-in page so the
+ * screen never shows one user's data under another's session.
  */
 export function AuthSync({ uid }: { uid: string }) {
   useEffect(() => {
-    const { auth } = getClientFirebase();
-    return onAuthStateChanged(auth, (user) => {
-      if (!user || user.uid !== uid) {
-        void logout().then(() => hardNavigate("/login"));
+    const { data } = getSupabase().auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT" || (session && session.user.id !== uid)) {
+        hardNavigate("/login");
       }
     });
+    return () => data.subscription.unsubscribe();
   }, [uid]);
 
   return null;

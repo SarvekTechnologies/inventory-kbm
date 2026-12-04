@@ -1,112 +1,236 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { collection, getDocs, query, where, type Timestamp } from "firebase/firestore";
-import { apiFetch } from "@/frontend/lib/api-client";
-import { getClientFirebase } from "@/frontend/lib/firebase";
-import { markSynced } from "@/frontend/lib/sync-status";
-import { productKeys } from "@/frontend/queries/products";
-import type { Batch, BatchInput, StockBalance, StockReceiptInput } from "@/shared/stock";
+import { assertOnline, toClientError, unwrap } from "@/frontend/lib/db-errors";
+import { getSupabase } from "@/frontend/lib/supabase";
+import { inventoryKeys } from "@/frontend/queries/inventory";
+import type { StockUnit } from "@/shared/catalog";
+import type { Database } from "@/shared/database.types";
 
-/** Stock & batch reads for one product (Firestore, rules: active members). */
+/**
+ * Stock changes always go through database functions (admin only). Each
+ * one updates the godown stock, the product total and the ledger in a
+ * single transaction.
+ */
 
-export const stockKeys = {
-  balances: (productId: string) => ["stock", "balances", productId] as const,
-  batches: (productId: string) => ["stock", "batches", productId] as const,
-};
-
-function millis(v: unknown): number | null {
-  return v && typeof (v as Timestamp).toMillis === "function" ? (v as Timestamp).toMillis() : null;
+function useRefreshStock() {
+  const qc = useQueryClient();
+  return (productId: string) => {
+    void qc.invalidateQueries({ queryKey: inventoryKeys.all });
+    void qc.invalidateQueries({ queryKey: inventoryKeys.product(productId) });
+    void qc.invalidateQueries({ queryKey: ["ledger"] });
+    void qc.invalidateQueries({ queryKey: ["dashboard"] });
+  };
 }
 
-async function db() {
-  const fb = getClientFirebase();
-  await fb.auth.authStateReady();
-  return fb.db;
+export interface ReceiveInput {
+  productId: string;
+  godownId: string;
+  qty: number;
+  unit: StockUnit;
+  note?: string;
 }
 
-export function useProductBalances(productId: string) {
-  return useQuery({ queryKey: stockKeys.balances(productId), queryFn: () => fetchProductBalances(productId) });
+export function useReceiveStock() {
+  const refresh = useRefreshStock();
+  return useMutation({
+    mutationFn: async (v: ReceiveInput) => {
+      assertOnline();
+      return unwrap(
+        await getSupabase().rpc("receive_stock", {
+          p_product_id: v.productId,
+          p_godown_id: v.godownId,
+          p_qty: v.qty,
+          p_unit: v.unit,
+          p_note: v.note || undefined,
+        }),
+      );
+    },
+    onSuccess: (_d, v) => refresh(v.productId),
+  });
 }
 
-/** Balances for one product (exported for useQueries). */
-export async function fetchProductBalances(productId: string): Promise<StockBalance[]> {
-  // Bounded by godowns × batches for one product.
-  const snap = await getDocs(query(collection(await db(), "stockBalances"), where("productId", "==", productId)));
-  markSynced(snap.metadata.fromCache);
-  return snap.docs
-    .map((d) => {
-      const x = d.data();
-      return {
-        id: d.id,
-        productId: x.productId,
-        godownId: x.godownId,
-        godownName: x.godownName,
-        batchId: x.batchId ?? null,
-        batchKey: x.batchKey,
-        batchCode: x.batchCode ?? null,
-        qtyMilli: x.qtyMilli ?? 0,
-        primaryUnit: x.primaryUnit,
-        updatedAt: millis(x.updatedAt),
-      } satisfies StockBalance;
-    })
-    .sort((a, b) => a.godownName.localeCompare(b.godownName) || (a.batchCode ?? "").localeCompare(b.batchCode ?? ""));
+export interface AdjustInput {
+  productId: string;
+  godownId: string;
+  /** The quantity actually counted, in the product's stock unit. */
+  countedQty: number;
+  reason: string;
 }
 
-export function useProductBatches(productId: string) {
-  return useQuery({
-    queryKey: stockKeys.batches(productId),
-    queryFn: async () => {
-      const snap = await getDocs(query(collection(await db(), "batches"), where("productId", "==", productId)));
-      return snap.docs
-        .map((d) => {
-          const x = d.data();
-          return {
-            id: d.id,
-            productId: x.productId,
-            batchCode: x.batchCode,
-            shade: x.shade ?? "",
-            notes: x.notes ?? "",
-            status: x.status,
-            createdAt: millis(x.createdAt),
-          } satisfies Batch;
-        })
-        .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+export function useAdjustStock() {
+  const refresh = useRefreshStock();
+  return useMutation({
+    mutationFn: async (v: AdjustInput) => {
+      assertOnline();
+      return unwrap(
+        await getSupabase().rpc("adjust_stock", {
+          p_product_id: v.productId,
+          p_godown_id: v.godownId,
+          p_counted_qty: v.countedQty,
+          p_reason: v.reason,
+        }),
+      );
+    },
+    onSuccess: (_d, v) => refresh(v.productId),
+  });
+}
+
+export interface TransferInput {
+  productId: string;
+  fromGodownId: string;
+  toGodownId: string;
+  qty: number;
+  unit: StockUnit;
+  note?: string;
+}
+
+export function useTransferStock() {
+  const refresh = useRefreshStock();
+  return useMutation({
+    mutationFn: async (v: TransferInput) => {
+      assertOnline();
+      return unwrap(
+        await getSupabase().rpc("transfer_stock", {
+          p_product_id: v.productId,
+          p_from_godown_id: v.fromGodownId,
+          p_to_godown_id: v.toGodownId,
+          p_qty: v.qty,
+          p_unit: v.unit,
+          p_note: v.note || undefined,
+        }),
+      );
+    },
+    onSuccess: (_d, v) => refresh(v.productId),
+  });
+}
+
+// ── Product edits (admin; RLS + column grants keep stock totals out of reach) ──
+
+export type ProductUpdate = Pick<
+  Database["public"]["Tables"]["products"]["Update"],
+  "tile_code" | "company_id" | "size_id" | "category_id" | "stock_unit" | "sqft_per_piece" | "low_stock_threshold" | "active" | "image_path"
+>;
+
+export function useUpdateProduct() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, patch }: { id: string; patch: ProductUpdate }) => {
+      assertOnline();
+      unwrap(await getSupabase().from("products").update(patch).eq("id", id).select("id").single(), "Another tile with this code already exists for this company.");
+    },
+    onSuccess: (_d, v) => {
+      void qc.invalidateQueries({ queryKey: inventoryKeys.all });
+      void qc.invalidateQueries({ queryKey: inventoryKeys.product(v.id) });
     },
   });
 }
 
-export function useCreateBatch(productId: string) {
+/**
+ * Deletes a product that has never had stock or slips. Anything with
+ * history is refused by the database (foreign keys); mark it
+ * "No longer sold" instead.
+ */
+export function useDeleteProduct() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: BatchInput) => apiFetch<{ id: string }>(`/api/products/${productId}/batches`, { body: input }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: stockKeys.batches(productId) }),
+    mutationFn: async (id: string) => {
+      assertOnline();
+      const { error } = await getSupabase().from("products").delete().eq("id", id);
+      if (error) {
+        const e = toClientError(error);
+        if (e.code === "in-use") {
+          e.message = "This tile has stock history or slips, so it can't be deleted. Mark it as \"No longer sold\" instead.";
+        }
+        throw e;
+      }
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: inventoryKeys.all }),
   });
 }
 
-export function useUpdateBatch(productId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: Partial<BatchInput> & { status?: "active" | "inactive" } }) =>
-      apiFetch(`/api/products/${productId}/batches/${id}`, { method: "PATCH", body: patch }),
-    onSuccess: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: stockKeys.batches(productId) }),
-        qc.invalidateQueries({ queryKey: stockKeys.balances(productId) }),
-      ]),
+// ── Ledger for one product ──────────────────────────────────────────────
+
+export interface Movement {
+  id: number;
+  createdAt: string;
+  kind: Database["public"]["Enums"]["movement_kind"];
+  qtyChange: number;
+  qtyAfter: number;
+  note: string | null;
+  godownName: string;
+  slipId: string | null;
+  tileCode: string;
+  unit: StockUnit;
+  byName: string | null;
+}
+
+export const MOVEMENT_COLUMNS =
+  "id, created_at, kind, qty_change, qty_after, note, slip_id, created_by, godowns(name), products(tile_code, stock_unit)";
+
+interface RawMovement {
+  id: number;
+  created_at: string;
+  kind: Movement["kind"];
+  qty_change: number;
+  qty_after: number;
+  note: string | null;
+  slip_id: string | null;
+  created_by: string | null;
+  godowns: { name: string } | null;
+  products: { tile_code: string; stock_unit: StockUnit } | null;
+}
+
+export function toMovement(r: RawMovement, names: Map<string, string>): Movement {
+  return {
+    id: r.id,
+    createdAt: r.created_at,
+    kind: r.kind,
+    qtyChange: Number(r.qty_change),
+    qtyAfter: Number(r.qty_after),
+    // The bulk "add products" function stamps every row with this note; it adds nothing.
+    note: r.note === "Excel import" ? null : r.note,
+    godownName: r.godowns?.name ?? "",
+    slipId: r.slip_id,
+    tileCode: r.products?.tile_code ?? "",
+    unit: r.products?.stock_unit ?? "piece",
+    byName: r.created_by ? (names.get(r.created_by) ?? null) : null,
+  };
+}
+
+/** Names for a set of user ids (admins can read every profile). */
+export async function fetchNames(ids: (string | null)[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter((x): x is string => Boolean(x)))];
+  if (unique.length === 0) return new Map();
+  const rows = unwrap(await getSupabase().from("profiles").select("id, full_name").in("id", unique));
+  return new Map(rows.map((r) => [r.id, r.full_name]));
+}
+
+export function useProductMovements(productId: string, limit = 10) {
+  return useQuery({
+    queryKey: ["ledger", "product", productId, limit],
+    queryFn: async () => {
+      const rows = unwrap(
+        await getSupabase()
+          .from("stock_movements")
+          .select(MOVEMENT_COLUMNS)
+          .eq("product_id", productId)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .limit(limit),
+      ) as unknown as RawMovement[];
+      const names = await fetchNames(rows.map((r) => r.created_by));
+      return rows.map((r) => toMovement(r, names));
+    },
   });
 }
 
-export function useCreateStockReceipt(productId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: StockReceiptInput) =>
-      apiFetch<{ receiptId: string; movementId: string; primaryMilli: number }>("/api/stock/receipts", { body: input }),
-    onSuccess: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: stockKeys.balances(productId) }),
-        qc.invalidateQueries({ queryKey: productKeys.detail(productId) }),
-        qc.invalidateQueries({ queryKey: productKeys.list() }),
-      ]),
-  });
-}
+export const MOVEMENT_LABEL: Record<Movement["kind"], string> = {
+  receipt: "Stock received",
+  adjustment: "Stock count correction",
+  transfer_out: "Moved out",
+  transfer_in: "Moved in",
+  slip_finalize: "Loading slip",
+  slip_reverse: "Loading slip undone",
+  import: "Added (Add products & stock)",
+};

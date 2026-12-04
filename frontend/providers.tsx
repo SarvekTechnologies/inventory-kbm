@@ -16,7 +16,7 @@ function makeQueryClient() {
         refetchOnWindowFocus: false,
         refetchOnReconnect: true,
         retry: 1,
-        // Run queries offline too: Firestore answers from its local cache.
+        // Offline: show what is already loaded instead of failing.
         networkMode: "offlineFirst",
       },
       mutations: {

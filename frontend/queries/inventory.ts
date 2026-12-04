@@ -1,123 +1,165 @@
 "use client";
 
-import { useInfiniteQuery } from "@tanstack/react-query";
-import {
-  collection,
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  startAfter,
-  where,
-  type DocumentData,
-  type Firestore,
-  type QueryConstraint,
-  type QueryDocumentSnapshot,
-} from "firebase/firestore";
-import { getClientFirebase } from "@/frontend/lib/firebase";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { unwrap } from "@/frontend/lib/db-errors";
+import { getSupabase } from "@/frontend/lib/supabase";
 import { markSynced } from "@/frontend/lib/sync-status";
-import { toProduct } from "@/frontend/queries/products";
 import {
-  INVENTORY_PAGE_SIZE,
-  inventoryPlan,
-  matchesExtraWords,
-  type InventoryFilters,
-} from "@/shared/inventory";
-import type { Product } from "@/shared/products";
-import type { Unit } from "@/shared/units";
+  afterCursorFilter,
+  likeContains,
+  PRODUCTS_PAGE_SIZE,
+  searchTerm,
+  type ProductCursor,
+  type ProductFilters,
+  type StockUnit,
+} from "@/shared/catalog";
 
-/** One row of a godown/batch-filtered inventory list. */
-export interface BalanceRow {
+/**
+ * Company-first inventory reads.
+ *  - products: 10 per page, sorted by tile code, "Load more" uses a keyset
+ *    cursor (tile_code_norm, id) — fast at any depth, no OFFSET scans;
+ *  - per-godown stock is read only when a product is opened.
+ */
+
+export interface ProductRow {
   id: string;
-  productId: string;
-  productName: string;
   tileCode: string;
+  tileCodeNorm: string;
+  companyId: string;
   companyName: string;
-  categoryName: string;
+  sizeId: string;
   sizeLabel: string;
-  primaryThumbUrl: string | null;
-  godownId: string;
-  godownName: string;
-  batchId: string | null;
-  batchCode: string | null;
-  qtyMilli: number;
-  primaryUnit: Unit;
+  categoryId: string | null;
+  categoryName: string | null;
+  unit: StockUnit;
+  sqftPerPiece: number | null;
+  lowStockThreshold: number;
+  totalQty: number;
+  isLowStock: boolean;
+  imagePath: string | null;
+  active: boolean;
+  updatedAt: string;
 }
 
-export type InventoryItem =
-  | { kind: "product"; key: string; product: Product }
-  | { kind: "balance"; key: string; balance: BalanceRow };
+export const PRODUCT_COLUMNS =
+  "id, tile_code, tile_code_norm, company_id, size_id, category_id, stock_unit, sqft_per_piece, low_stock_threshold, total_qty, is_low_stock, image_path, active, updated_at, companies(name), sizes(label), categories(name)";
 
-export interface InventoryPage {
-  items: InventoryItem[];
-  cursor: QueryDocumentSnapshot<DocumentData> | null;
-  /** True when the page came from the offline cache, not the server. */
-  fromCache: boolean;
+interface RawProduct {
+  id: string;
+  tile_code: string;
+  tile_code_norm: string | null;
+  company_id: string;
+  size_id: string;
+  category_id: string | null;
+  stock_unit: StockUnit;
+  sqft_per_piece: number | null;
+  low_stock_threshold: number;
+  total_qty: number;
+  is_low_stock: boolean | null;
+  image_path: string | null;
+  active: boolean;
+  updated_at: string;
+  companies: { name: string } | null;
+  sizes: { label: string } | null;
+  categories: { name: string } | null;
 }
 
-function toBalanceRow(doc: QueryDocumentSnapshot<DocumentData>): BalanceRow {
-  const d = doc.data();
+export function toProductRow(r: RawProduct): ProductRow {
   return {
-    id: doc.id,
-    productId: d.productId,
-    productName: d.productName,
-    tileCode: d.tileCode,
-    companyName: d.companyName,
-    categoryName: d.categoryName,
-    sizeLabel: d.sizeLabel,
-    primaryThumbUrl: d.primaryThumbUrl ?? null,
-    godownId: d.godownId,
-    godownName: d.godownName,
-    batchId: d.batchId ?? null,
-    batchCode: d.batchCode ?? null,
-    qtyMilli: d.qtyMilli ?? 0,
-    primaryUnit: d.primaryUnit ?? "box",
+    id: r.id,
+    tileCode: r.tile_code,
+    tileCodeNorm: r.tile_code_norm ?? "",
+    companyId: r.company_id,
+    companyName: r.companies?.name ?? "",
+    sizeId: r.size_id,
+    sizeLabel: r.sizes?.label ?? "",
+    categoryId: r.category_id,
+    categoryName: r.categories?.name ?? null,
+    unit: r.stock_unit,
+    sqftPerPiece: r.sqft_per_piece === null ? null : Number(r.sqft_per_piece),
+    lowStockThreshold: Number(r.low_stock_threshold),
+    totalQty: Number(r.total_qty),
+    isLowStock: Boolean(r.is_low_stock),
+    imagePath: r.image_path,
+    active: r.active,
+    updatedAt: r.updated_at,
   };
 }
 
-/** Firestore query for one inventory page (exported for tests). */
-export function inventoryQuery(
-  db: Firestore,
-  filters: InventoryFilters,
-  cursor: QueryDocumentSnapshot<DocumentData> | null,
-) {
-  const plan = inventoryPlan(filters);
-  const constraints: QueryConstraint[] = [
-    ...plan.equals.map(([field, value]) => where(field, "==", value)),
-    ...(plan.arrayContains ? [where(plan.arrayContains[0], "array-contains", plan.arrayContains[1])] : []),
-    orderBy(plan.orderBy),
-    ...(cursor ? [startAfter(cursor)] : []),
-    limit(INVENTORY_PAGE_SIZE),
-  ];
-  return { plan, query: query(collection(db, plan.collection), ...constraints) };
+export const inventoryKeys = {
+  all: ["inventory"] as const,
+  products: (f: ProductFilters) => ["inventory", "products", f] as const,
+  product: (id: string) => ["inventory", "product", id] as const,
+  stock: (productId: string) => ["inventory", "stock", productId] as const,
+};
+
+export interface ProductPage {
+  rows: ProductRow[];
+  next: ProductCursor | null;
 }
 
-/**
- * Cursor-paginated inventory (20 per page, startAfter(lastDoc)). The query
- * key contains the filters, so changing a filter starts a fresh list and
- * responses for old filters are discarded automatically.
- */
-export function useInventory(filters: InventoryFilters) {
+export async function fetchProductPage(f: ProductFilters, cursor: ProductCursor | null, pageSize = PRODUCTS_PAGE_SIZE): Promise<ProductPage> {
+  let q = getSupabase()
+    .from("products")
+    .select(PRODUCT_COLUMNS)
+    .eq("active", f.status === "active");
+  if (f.companyId) q = q.eq("company_id", f.companyId);
+  if (f.sizeId) q = q.eq("size_id", f.sizeId);
+  if (f.unit) q = q.eq("stock_unit", f.unit);
+  if (f.lowOnly) q = q.eq("is_low_stock", true);
+  const term = searchTerm(f.q);
+  if (term) q = q.ilike("tile_code_norm", likeContains(term));
+  if (cursor) q = q.or(afterCursorFilter(cursor));
+  const rows = (unwrap(
+    await q.order("tile_code_norm").order("id").limit(pageSize),
+  ) as unknown as RawProduct[]).map(toProductRow);
+  markSynced(false);
+  const last = rows[rows.length - 1];
+  return { rows, next: rows.length === pageSize && last ? { code: last.tileCodeNorm, id: last.id } : null };
+}
+
+/** Products for the current filters, 10 at a time. */
+export function useProducts(f: ProductFilters, enabled = true) {
   return useInfiniteQuery({
-    queryKey: ["inventory", filters],
-    initialPageParam: null as QueryDocumentSnapshot<DocumentData> | null,
-    queryFn: async ({ pageParam }): Promise<InventoryPage> => {
-      const fb = getClientFirebase();
-      await fb.auth.authStateReady();
-      const { plan, query: q } = inventoryQuery(fb.db, filters, pageParam);
-      const snap = await getDocs(q);
-      markSynced(snap.metadata.fromCache);
-      const docs = snap.docs.filter((d) => matchesExtraWords(d.get("searchTokens") as string[], plan.extraWords));
-      const items: InventoryItem[] =
-        plan.collection === "products"
-          ? docs.map((d) => ({ kind: "product", key: d.id, product: toProduct(d) }))
-          : docs.map((d) => ({ kind: "balance", key: d.id, balance: toBalanceRow(d) }));
-      return {
-        items,
-        cursor: snap.docs.length === INVENTORY_PAGE_SIZE ? snap.docs[snap.docs.length - 1]! : null,
-        fromCache: snap.metadata.fromCache,
-      };
-    },
-    getNextPageParam: (last) => last.cursor,
+    queryKey: inventoryKeys.products(f),
+    initialPageParam: null as ProductCursor | null,
+    queryFn: ({ pageParam }) => fetchProductPage(f, pageParam),
+    getNextPageParam: (last) => last.next,
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export async function fetchProduct(id: string): Promise<ProductRow | null> {
+  const row = unwrap(await getSupabase().from("products").select(PRODUCT_COLUMNS).eq("id", id).maybeSingle());
+  return row ? toProductRow(row as unknown as RawProduct) : null;
+}
+
+export function useProduct(id: string) {
+  return useQuery({ queryKey: inventoryKeys.product(id), queryFn: () => fetchProduct(id) });
+}
+
+export interface GodownStock {
+  godownId: string;
+  godownName: string;
+  qty: number;
+}
+
+/** Stock per godown for one product — loaded only when asked for. */
+export async function fetchProductStock(productId: string): Promise<GodownStock[]> {
+  const rows = unwrap(
+    await getSupabase().from("stock").select("godown_id, qty, godowns(name)").eq("product_id", productId),
+  ) as unknown as { godown_id: string; qty: number; godowns: { name: string } | null }[];
+  return rows
+    .map((r) => ({ godownId: r.godown_id, godownName: r.godowns?.name ?? "", qty: Number(r.qty) }))
+    .sort((a, b) => a.godownName.localeCompare(b.godownName));
+}
+
+export function useProductStock(productId: string | null) {
+  return useQuery({
+    queryKey: inventoryKeys.stock(productId ?? ""),
+    queryFn: () => fetchProductStock(productId!),
+    enabled: Boolean(productId),
+    staleTime: 15_000,
   });
 }

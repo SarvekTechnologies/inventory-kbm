@@ -1,114 +1,151 @@
 "use client";
 
 import { BookOpenText, X } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
+import { ProductFinder } from "@/frontend/components/products/product-finder";
 import { Button } from "@/frontend/components/ui/button";
 import { Card } from "@/frontend/components/ui/card";
 import { Dialog } from "@/frontend/components/ui/dialog";
 import { Input } from "@/frontend/components/ui/input";
 import { Select } from "@/frontend/components/ui/select";
-import { ProductSearchList } from "@/frontend/components/products/product-search-list";
-import { useLedger } from "@/frontend/queries/ledger";
+import { Skeleton } from "@/frontend/components/ui/skeleton";
+import { cn } from "@/frontend/lib/cn";
+import { EMPTY_LEDGER_FILTERS, useLedger, type LedgerFilters } from "@/frontend/queries/ledger";
 import { useMasterList } from "@/frontend/queries/master-data";
-import { useStaffList } from "@/frontend/queries/staff";
-import type { MasterRecord } from "@/shared/master-data";
-import { MOVEMENT_LABEL, MOVEMENT_TYPES, type MovementType } from "@/shared/stock";
-import { EMPTY_LEDGER_FILTERS, type LedgerFilters } from "@/shared/stock-ops";
-import { MovementList } from "./movement-list";
+import { MOVEMENT_LABEL, type Movement } from "@/frontend/queries/stock";
+import { formatNumber, UNIT_LABEL } from "@/shared/catalog";
 
-/** Permanent stock movement ledger with date/product/godown/staff/type filters. */
+/** Every stock change, newest first. Entries can't be edited or deleted. */
 export function LedgerPage() {
   const [filters, setFilters] = useState<LedgerFilters>(EMPTY_LEDGER_FILTERS);
   const [productLabel, setProductLabel] = useState("");
   const [picking, setPicking] = useState(false);
-  const q = useLedger(filters);
-  const godowns = useMasterList("godowns");
-  const staff = useStaffList();
+  const ledger = useLedger(filters);
+  const godowns = useMasterList("godowns").data ?? [];
+  const items = ledger.data?.pages.flatMap((p) => p.items) ?? [];
   const set = (patch: Partial<LedgerFilters>) => setFilters((f) => ({ ...f, ...patch }));
+  const filtered = JSON.stringify(filters) !== JSON.stringify(EMPTY_LEDGER_FILTERS);
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start gap-3">
-        <span className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-control bg-info-soft text-primary">
-          <BookOpenText className="size-5" aria-hidden />
-        </span>
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Stock ledger</h1>
-          <p className="text-sm text-muted">Every stock change ever made, with balances before and after. Entries can&apos;t be edited or deleted.</p>
-        </div>
-      </div>
+      <header>
+        <h1 className="flex items-center gap-2 text-2xl font-semibold">
+          <BookOpenText className="size-6 text-primary" aria-hidden /> Stock history
+        </h1>
+        <p className="text-muted">Every stock change, with the balance after it. Entries can&apos;t be edited or deleted.</p>
+      </header>
 
-      <Card className="grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-6">
-        <label className="flex flex-col gap-1 text-xs text-muted">
-          From
-          <Input type="date" value={filters.from} max={filters.to || undefined} onChange={(e) => set({ from: e.target.value })} />
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted">
-          To
-          <Input type="date" value={filters.to} min={filters.from || undefined} onChange={(e) => set({ to: e.target.value })} />
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted">
-          Product
-          {filters.productId ? (
-            <span className="flex h-10 items-center justify-between gap-2 rounded-control border border-border bg-surface px-3 text-sm text-foreground">
-              <span className="truncate">{productLabel}</span>
-              <button type="button" aria-label="Clear product filter" onClick={() => set({ productId: "" })}>
-                <X className="size-4 text-muted" />
-              </button>
-            </span>
-          ) : (
-            <Button variant="outline" onClick={() => setPicking(true)} className="justify-start font-normal text-muted">
-              Any product
+      <Card className="grid gap-2 p-4 sm:grid-cols-2 lg:grid-cols-5">
+        <Button variant="outline" size="lg" className="justify-start truncate" onClick={() => setPicking(true)}>
+          {filters.productId ? productLabel : "Any tile"}
+        </Button>
+        <Select aria-label="Godown" className="h-12 text-base" value={filters.godownId} onChange={(e) => set({ godownId: e.target.value })}>
+          <option value="">All godowns</option>
+          {godowns.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
+            </option>
+          ))}
+        </Select>
+        <Select aria-label="Kind of change" className="h-12 text-base" value={filters.kind} onChange={(e) => set({ kind: e.target.value as LedgerFilters["kind"] })}>
+          <option value="">All changes</option>
+          {(Object.keys(MOVEMENT_LABEL) as Movement["kind"][]).map((k) => (
+            <option key={k} value={k}>
+              {MOVEMENT_LABEL[k]}
+            </option>
+          ))}
+        </Select>
+        <Input aria-label="From date" type="date" className="h-12 text-base" value={filters.from} onChange={(e) => set({ from: e.target.value })} />
+        <Input aria-label="To date" type="date" className="h-12 text-base" value={filters.to} onChange={(e) => set({ to: e.target.value })} />
+        {filtered && (
+          <Button variant="ghost" className="justify-self-start" onClick={() => setFilters(EMPTY_LEDGER_FILTERS)}>
+            <X className="size-4" aria-hidden /> Clear filters
+          </Button>
+        )}
+      </Card>
+
+      {ledger.isPending ? (
+        <Skeleton className="h-64" />
+      ) : ledger.isError ? (
+        <p role="alert" className="text-danger">
+          {ledger.error.message}
+        </p>
+      ) : items.length === 0 ? (
+        <p className="rounded-card border border-dashed border-border p-8 text-center text-muted">No stock changes found.</p>
+      ) : (
+        <Card className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead className="text-sm text-muted">
+              <tr className="border-b border-border">
+                <th className="p-3 font-medium">When</th>
+                <th className="p-3 font-medium">Tile</th>
+                <th className="p-3 font-medium">Godown</th>
+                <th className="p-3 font-medium">Change</th>
+                <th className="p-3 text-right font-medium">Qty</th>
+                <th className="p-3 text-right font-medium">After</th>
+                <th className="p-3 font-medium">By / note</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {items.map((m) => (
+                <tr key={m.id}>
+                  <td className="p-3 text-sm whitespace-nowrap">{new Date(m.createdAt).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}</td>
+                  <td className="p-3 font-medium">{m.tileCode}</td>
+                  <td className="p-3">{m.godownName}</td>
+                  <td className="p-3">
+                    {m.slipId ? (
+                      <Link href={`/admin/slips/${m.slipId}`} className="text-primary underline">
+                        {MOVEMENT_LABEL[m.kind]}
+                      </Link>
+                    ) : (
+                      MOVEMENT_LABEL[m.kind]
+                    )}
+                  </td>
+                  <td className={cn("p-3 text-right font-semibold tabular-nums", m.qtyChange < 0 ? "text-danger" : "text-success")}>
+                    {m.qtyChange > 0 ? "+" : ""}
+                    {formatNumber(m.qtyChange)} {UNIT_LABEL[m.unit]}
+                  </td>
+                  <td className="p-3 text-right tabular-nums">{formatNumber(m.qtyAfter)}</td>
+                  <td className="p-3 text-sm text-muted">
+                    {m.byName ?? ""}
+                    {m.note ? `${m.byName ? " · " : ""}${m.note}` : ""}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
+      {ledger.hasNextPage && (
+        <Button variant="outline" size="lg" className="self-center" loading={ledger.isFetchingNextPage} onClick={() => void ledger.fetchNextPage()}>
+          Load more
+        </Button>
+      )}
+
+      <Dialog open={picking} onClose={() => setPicking(false)} title="Choose a tile" className="max-w-2xl">
+        <div className="flex flex-col gap-3">
+          {filters.productId && (
+            <Button
+              variant="ghost"
+              className="self-start"
+              onClick={() => {
+                set({ productId: "" });
+                setPicking(false);
+              }}
+            >
+              Show every tile
             </Button>
           )}
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted">
-          Godown
-          <Select value={filters.godownId} onChange={(e) => set({ godownId: e.target.value })}>
-            <option value="">Any godown</option>
-            {(godowns.data ?? []).map((g) => (
-              <option key={g.id} value={g.id}>
-                {(g as MasterRecord<"godowns">).name}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted">
-          By
-          <Select value={filters.performedBy} onChange={(e) => set({ performedBy: e.target.value })}>
-            <option value="">Anyone</option>
-            {(staff.data ?? []).map((s) => (
-              <option key={s.uid} value={s.uid}>
-                {s.displayName}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted">
-          Type
-          <Select value={filters.type} onChange={(e) => set({ type: e.target.value as MovementType | "" })}>
-            <option value="">Any type</option>
-            {MOVEMENT_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {MOVEMENT_LABEL[t]}
-              </option>
-            ))}
-          </Select>
-        </label>
-      </Card>
-
-      <Card className="px-4">
-        <MovementList q={q} empty="No movements match these filters." />
-      </Card>
-
-      <Dialog open={picking} onClose={() => setPicking(false)} title="Filter by product">
-        <ProductSearchList
-          onSelect={(p) => {
-            set({ productId: p.id });
-            setProductLabel(`${p.tileCode} · ${p.name}`);
-            setPicking(false);
-          }}
-        />
+          <ProductFinder
+            autoFocus
+            onPick={(p) => {
+              setProductLabel(`${p.tileCode} · ${p.companyName}`);
+              set({ productId: p.id });
+              setPicking(false);
+            }}
+          />
+        </div>
       </Dialog>
     </div>
   );
