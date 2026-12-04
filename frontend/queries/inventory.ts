@@ -37,7 +37,10 @@ export interface ProductRow {
   piecesPerBox: number | null;
   sqftPerBox: number | null;
   lowStockThreshold: number;
+  /** Stock in the godowns (available for slips). */
   totalQty: number;
+  /** Stock out in display areas. Physical stock = totalQty + displayTotal. */
+  displayTotal: number;
   isLowStock: boolean;
   imagePath: string | null;
   active: boolean;
@@ -45,7 +48,7 @@ export interface ProductRow {
 }
 
 export const PRODUCT_COLUMNS =
-  "id, tile_code, tile_code_norm, company_id, size_id, category_id, stock_unit, sqft_per_piece, pieces_per_box, sqft_per_box, low_stock_threshold, total_qty, is_low_stock, image_path, active, updated_at, companies(name), sizes(label), categories(name)";
+  "id, tile_code, tile_code_norm, company_id, size_id, category_id, stock_unit, sqft_per_piece, pieces_per_box, sqft_per_box, low_stock_threshold, total_qty, display_total, is_low_stock, image_path, active, updated_at, companies(name), sizes(label), categories(name)";
 
 interface RawProduct {
   id: string;
@@ -60,6 +63,7 @@ interface RawProduct {
   sqft_per_box: number | null;
   low_stock_threshold: number;
   total_qty: number;
+  display_total: number;
   is_low_stock: boolean | null;
   image_path: string | null;
   active: boolean;
@@ -86,6 +90,7 @@ export function toProductRow(r: RawProduct): ProductRow {
     sqftPerBox: r.sqft_per_box === null ? null : Number(r.sqft_per_box),
     lowStockThreshold: Number(r.low_stock_threshold),
     totalQty: Number(r.total_qty),
+    displayTotal: Number(r.display_total ?? 0),
     isLowStock: Boolean(r.is_low_stock),
     imagePath: r.image_path,
     active: r.active,

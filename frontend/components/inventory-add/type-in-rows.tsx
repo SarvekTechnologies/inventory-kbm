@@ -1,34 +1,50 @@
 "use client";
 
 import { ImagePlus, Plus, Trash2, X } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/frontend/components/ui/button";
 import { Input } from "@/frontend/components/ui/input";
+import {
+  applyFirstToAll,
+  copyFromAbove,
+  editConversion,
+  followFirst,
+  hasConversion,
+  rememberConversion,
+  type Conversion,
+  type ConversionCells,
+  type ConversionPatch,
+} from "@/frontend/lib/conversion-fill";
 import { parsePastedLines, type StockUnit } from "@/shared/inventory-upload";
 
-export interface TypeRow {
+/** Box size cells (Pcs per box, Sq ft per box) auto-fill: see conversion-fill.ts. */
+export interface TypeRow extends ConversionCells {
   key: string;
   tileCode: string;
   boxes: string;
   quantity: string;
-  /** Box size: needed for new tiles; saved tiles use their own. */
-  piecesPerBox: string;
-  sqftPerBox: string;
   photo: File | null;
 }
 
-export const newTypeRow = (): TypeRow => ({
+export const newTypeRow = (conversion: ConversionCells = followFirst(undefined)): TypeRow => ({
   key: crypto.randomUUID(),
   tileCode: "",
   boxes: "",
   quantity: "",
-  piecesPerBox: "",
-  sqftPerBox: "",
+  ...conversion,
   photo: null,
 });
 
-export const isBlankTypeRow = (r: TypeRow) =>
-  !r.tileCode.trim() && !r.boxes.trim() && !r.quantity.trim() && !r.piecesPerBox.trim() && !r.sqftPerBox.trim() && !r.photo;
+/** Nothing entered. Auto-filled box sizes alone don't count. */
+export const isBlankTypeRow = (r: TypeRow) => !r.tileCode.trim() && !r.boxes.trim() && !r.quantity.trim() && !r.photo;
+
+/** Conversion already saved on a tile, looked up by tile code. */
+export type SavedConversion = (tileCode: string) => { piecesPerBox: number | null; sqftPerBox: number | null } | undefined;
+
+const describeConversion = (c: Conversion) =>
+  [c.piecesPerBox.trim() && `1 box = ${c.piecesPerBox.trim()} pcs`, c.sqftPerBox.trim() && `${c.sqftPerBox.trim()} sq ft`]
+    .filter(Boolean)
+    .join(", ");
 
 const GRID = "sm:grid-cols-[2rem_minmax(0,1.5fr)_repeat(4,minmax(0,0.8fr))_auto_auto]";
 
@@ -42,44 +58,101 @@ export function TypeInRows({
   rows,
   onChange,
   unit,
+  saved,
+  lastUsed,
   disabled,
 }: {
   rows: TypeRow[];
   onChange: (rows: TypeRow[]) => void;
+  /** Saved conversion for a typed tile code (it wins over copied values). */
+  saved: SavedConversion;
+  /** Last box size used in this browser tab. */
+  lastUsed: Conversion | null;
   /** The one unit chosen in "Choose for all rows"; every row uses it. */
   unit: StockUnit;
   disabled?: boolean;
 }) {
   const fileInputs = useRef(new Map<string, HTMLInputElement>());
+  // After row 1's box size changes: how many rows keep different values of their own.
+  const [askApply, setAskApply] = useState(0);
   const looseLabel = unit === "sqft" ? "Loose Sq. Ft." : "Loose pieces";
 
   const update = (key: string, patch: Partial<TypeRow>) => onChange(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const remove = (key: string) => {
     const left = rows.filter((r) => r.key !== key);
-    onChange(left.length ? left : [newTypeRow()]);
+    onChange(left.length ? left : [newTypeRow(followFirst(rows[0]))]);
+    if (left.length < 2) setAskApply(0);
   };
+  function editBoxSize(index: number, patch: ConversionPatch) {
+    const next = editConversion(rows, index, patch);
+    onChange(next.rows);
+    const edited = next.rows[index];
+    if (edited) rememberConversion(edited);
+    if (index === 0) setAskApply(next.differing);
+  }
+  const anyTyped = rows.some((r) => r.convTyped || r.convOwn);
+  const offerLast = lastUsed && !anyTyped && !hasConversion(rows[0]) ? lastUsed : null;
 
   function onPaste(key: string, event: React.ClipboardEvent<HTMLInputElement>) {
     const text = event.clipboardData.getData("text");
     if (!/\r?\n/.test(text.trim())) return; // single value: normal paste
     event.preventDefault();
     const pasted = parsePastedLines(text).map((p) => ({
-      ...newTypeRow(),
+      ...newTypeRow(followFirst(rows[0])),
       tileCode: p.tileCode,
       quantity: p.quantity === null || Number.isNaN(p.quantity) ? "" : String(p.quantity),
     }));
     const index = rows.findIndex((r) => r.key === key);
     const before = rows.slice(0, index);
     const after = rows.slice(index + 1).filter((r) => !isBlankTypeRow(r));
-    onChange([...before, ...pasted, ...after, newTypeRow()]);
+    onChange([...before, ...pasted, ...after, newTypeRow(followFirst(rows[0]))]);
   }
 
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted">
-        Enter Boxes and Loose pieces. Saved tiles use their own conversion (1 box = N pieces) automatically. Pcs/box and Sq
-        ft/box are only needed for a tile that has none yet; Sq. Ft. is worked out from the size when left empty.
+        Enter Boxes and Loose pieces. The box size typed in row 1 fills the rows below, and each new row copies the one
+        above; change any row on its own if a tile differs. Tiles that already have a box size use theirs (shown as
+        &ldquo;saved&rdquo;). Sq. Ft. is worked out from the size when left empty.
       </p>
+      {offerLast && (
+        <p className="flex flex-wrap items-center gap-2 rounded-control bg-surface-muted px-3 py-2 text-sm">
+          <span>
+            Last used box size: <strong>{describeConversion(offerLast)}</strong>
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            onClick={() => onChange(rows.map((r) => ({ ...r, ...followFirst(offerLast) })))}
+          >
+            Use for all rows
+          </Button>
+        </p>
+      )}
+      {askApply > 0 && (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-control bg-warning-soft px-3 py-2 text-sm">
+          <span>
+            Row 1 box size is now <strong>{(rows[0] && describeConversion(rows[0])) || "empty"}</strong>. {askApply}{" "}
+            {askApply === 1 ? "row has a different box size of its own" : "rows have different box sizes of their own"}.
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            disabled={disabled}
+            onClick={() => {
+              onChange(applyFirstToAll(rows));
+              setAskApply(0);
+            }}
+          >
+            Apply to all rows
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => setAskApply(0)}>
+            Keep their values
+          </Button>
+        </div>
+      )}
       <div className={`hidden gap-2 px-1 text-xs font-medium text-muted sm:grid ${GRID}`}>
         <span>#</span>
         <span>Tile code</span>
@@ -91,7 +164,11 @@ export function TypeInRows({
         <span className="sr-only">Remove</span>
       </div>
       <ol className="flex flex-col gap-3 sm:gap-2">
-        {rows.map((r, i) => (
+        {rows.map((r, i) => {
+          // A copied value gives way to the tile's own saved box size.
+          const own = saved(r.tileCode);
+          const useSaved = Boolean(own?.piecesPerBox) && !r.convTyped;
+          return (
           <li
             key={r.key}
             className={`grid grid-cols-2 gap-2 rounded-card border border-border p-3 sm:items-center sm:border-0 sm:p-0 ${GRID}`}
@@ -128,21 +205,25 @@ export function TypeInRows({
             />
             <Input
               aria-label={`Pieces per box, row ${i + 1}`}
-              placeholder="Pcs/box"
+              placeholder={useSaved ? `${own?.piecesPerBox} saved` : "Pcs/box"}
+              title={useSaved ? "Saved on this tile. Type to change it for this row." : undefined}
               inputMode="numeric"
-              value={r.piecesPerBox}
+              value={useSaved ? "" : r.piecesPerBox}
               disabled={disabled}
               className="h-11 text-base"
-              onChange={(e) => update(r.key, { piecesPerBox: e.target.value })}
+              onChange={(e) => editBoxSize(i, { piecesPerBox: e.target.value, ...(useSaved ? { sqftPerBox: "" } : {}) })}
             />
             <Input
               aria-label={`Sq ft per box, row ${i + 1}`}
-              placeholder="Sq ft/box"
+              placeholder={useSaved ? `${own?.sqftPerBox ?? "size"} saved` : "Sq ft/box"}
+              title={useSaved ? "Saved on this tile. Type to change it for this row." : undefined}
               inputMode="decimal"
-              value={r.sqftPerBox}
+              value={useSaved ? "" : r.sqftPerBox}
               disabled={disabled}
               className="h-11 text-base"
-              onChange={(e) => update(r.key, { sqftPerBox: e.target.value })}
+              onChange={(e) =>
+                editBoxSize(i, { sqftPerBox: e.target.value, ...(useSaved ? { piecesPerBox: String(own?.piecesPerBox ?? "") } : {}) })
+              }
             />
             <div className="flex min-w-0 items-center gap-1">
               <input
@@ -200,10 +281,11 @@ export function TypeInRows({
               <Trash2 className="size-4" aria-hidden />
             </Button>
           </li>
-        ))}
+          );
+        })}
       </ol>
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="button" variant="outline" size="lg" disabled={disabled} onClick={() => onChange([...rows, newTypeRow()])}>
+        <Button type="button" variant="outline" size="lg" disabled={disabled} onClick={() => onChange([...rows, newTypeRow(copyFromAbove(rows.at(-1), rows.length - 1))])}>
           <Plus className="size-4" aria-hidden /> Add row
         </Button>
         <p className="text-sm text-muted">Tip: copy many tile codes (and quantities) from Excel and paste them into a tile code box.</p>

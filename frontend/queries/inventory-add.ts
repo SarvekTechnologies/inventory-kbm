@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiClientError } from "@/frontend/lib/api-client";
 import { assertOnline, unwrap } from "@/frontend/lib/db-errors";
 import { getSupabase } from "@/frontend/lib/supabase";
@@ -21,7 +21,7 @@ import {
  * on each? One small query per company (and per 200 codes) — never the whole inventory.
  */
 export async function fetchExisting(
-  rows: UploadRow[],
+  rows: Pick<UploadRow, "company" | "tileCode">[],
   companies: { id: string; name: string }[],
 ): Promise<Map<string, ExistingProduct>> {
   const idByName = new Map(companies.map((c) => [normalizeText(c.name), c.id]));
@@ -56,6 +56,21 @@ export async function fetchExisting(
     }
   }
   return existing;
+}
+
+/**
+ * Saved tiles among the codes typed so far (one company), so the form can
+ * show their own box size instead of copied values. Keyed by productKey.
+ */
+export function useSavedConversions(company: { id: string; name: string } | undefined, tileCodes: string[]) {
+  const codes = [...new Set(tileCodes.map(normalizeText).filter(Boolean))].sort();
+  return useQuery({
+    queryKey: ["saved-conversions", company?.id ?? "", codes],
+    enabled: Boolean(company && codes.length),
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+    queryFn: () => fetchExisting(codes.map((tileCode) => ({ company: company!.name, tileCode })), [company!]),
+  });
 }
 
 export interface SavedRow {

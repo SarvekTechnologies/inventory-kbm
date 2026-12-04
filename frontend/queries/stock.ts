@@ -105,33 +105,6 @@ export function useTransferStock() {
   });
 }
 
-export interface DisplayInput {
-  productId: string;
-  godownId: string;
-  /** How much of this godown's stock is on display, in the stock unit. */
-  displayQty: number;
-  note?: string;
-}
-
-/** Sets the display count of one godown. Display pieces can't be moved or loaded. */
-export function useSetDisplay() {
-  const refresh = useRefreshStock();
-  return useMutation({
-    mutationFn: async (v: DisplayInput) => {
-      assertOnline();
-      return unwrap(
-        await getSupabase().rpc("set_display_qty", {
-          p_product_id: v.productId,
-          p_godown_id: v.godownId,
-          p_display_qty: v.displayQty,
-          p_note: v.note || undefined,
-        }),
-      );
-    },
-    onSuccess: (_d, v) => refresh(v.productId),
-  });
-}
-
 // ── Product edits (admin; RLS + column grants keep stock totals out of reach) ──
 
 export type ProductUpdate = Pick<
@@ -260,4 +233,6 @@ export const MOVEMENT_LABEL: Record<Movement["kind"], string> = {
   slip_finalize: "Loading slip",
   slip_reverse: "Loading slip undone",
   import: "Added (Add products & stock)",
+  to_display: "Sent to display",
+  from_display: "Back from display",
 };

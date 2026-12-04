@@ -58,8 +58,12 @@ export interface CompanySummary {
   companyName: string;
   products: number;
   lowStock: number;
+  /** In godowns. */
   totalPieces: number;
   totalSqft: number;
+  /** In display areas. */
+  displayPieces: number;
+  displaySqft: number;
 }
 
 export function useCompanySummary() {
@@ -74,6 +78,8 @@ export function useCompanySummary() {
         lowStock: Number(r.low_stock),
         totalPieces: Number(r.total_pieces),
         totalSqft: Number(r.total_sqft),
+        displayPieces: Number(r.display_pieces),
+        displaySqft: Number(r.display_sqft),
       })),
   });
 }

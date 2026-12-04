@@ -276,6 +276,7 @@ function ProductItem({ product: p, area, showCompany, open, onToggle }: { produc
           <div className="flex shrink-0 flex-col items-end gap-1">
             <span className="text-base font-semibold tabular-nums">{showQty(p.totalQty, p)}</span>
             {p.unit === "piece" && p.piecesPerBox ? <span className="text-xs text-muted tabular-nums">{formatQty(p.totalQty, "piece")}</span> : null}
+            {p.displayTotal > 0 && <span className="text-xs text-muted tabular-nums">+ {showQty(p.displayTotal, p)} on display</span>}
             {p.isLowStock && (
               <Badge tone="warning">
                 <AlertTriangle className="size-3" aria-hidden /> Low stock
@@ -322,8 +323,9 @@ function ProductDetails({ product: p, area }: { product: ProductRow; area: Props
         {describeBoxSize(p.piecesPerBox, effectiveBoxSize(p, p.sizeLabel).sqftPerBox) ?? (p.unit === "sqft" && p.sqftPerPiece ? `${p.sqftPerPiece} Sq. Ft. per piece` : "Box size not set")}
         {(() => {
           const sq = p.unit === "piece" ? sqftForPieces(p.totalQty, effectiveBoxSize(p, p.sizeLabel)) : null;
-          return sq !== null ? ` · total ${formatQty(sq, "sqft")}` : "";
+          return sq !== null ? ` · ${formatQty(sq, "sqft")} in godowns` : "";
         })()}
+        {p.displayTotal > 0 ? ` · ${showQty(p.displayTotal, p)} on display · total ${showQty(p.totalQty + p.displayTotal, p)}` : ""}
         {` · Low-stock alert at ${formatQty(p.lowStockThreshold, p.unit)}`}
       </p>
       <div className="flex flex-wrap gap-2">

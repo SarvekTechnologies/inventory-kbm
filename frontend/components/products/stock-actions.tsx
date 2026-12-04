@@ -9,18 +9,18 @@ import { Select } from "@/frontend/components/ui/select";
 import { useToast } from "@/frontend/components/ui/toast";
 import type { GodownStock, ProductRow } from "@/frontend/queries/inventory";
 import { useMasterList } from "@/frontend/queries/master-data";
-import { useAdjustStock, useReceiveStock, useSetDisplay, useTransferStock } from "@/frontend/queries/stock";
+import { useAdjustStock, useReceiveStock, useTransferStock } from "@/frontend/queries/stock";
 import { effectiveBoxSize, formatBoxes } from "@/shared/boxes";
 import { formatQty, UNIT_LABEL, type StockUnit } from "@/shared/catalog";
 import { parseQuantity } from "@/shared/inventory-upload";
 
-export type StockAction = "receive" | "adjust" | "transfer" | "display";
+/** Pieces go on display through Display Area → Transfer to display. */
+export type StockAction = "receive" | "adjust" | "transfer";
 
 export const ACTION_LABEL: Record<StockAction, string> = {
   receive: "Receive stock",
   adjust: "Correct a count",
   transfer: "Move between godowns",
-  display: "Display pieces",
 };
 
 /** Checks a typed quantity for a unit; returns the number or an error message. */
@@ -41,7 +41,7 @@ export function showQty(qty: number, product: Pick<ProductRow, "unit" | "piecesP
 
 /**
  * One stock form at a time: receive, correct a count, move stock between
- * godowns, or set how many pieces are on display. The database does the
+ * godowns. The database does the
  * work in one transaction.
  */
 export function StockActionForm({
@@ -60,8 +60,7 @@ export function StockActionForm({
   const receive = useReceiveStock();
   const adjust = useAdjustStock();
   const transfer = useTransferStock();
-  const display = useSetDisplay();
-  const pending = receive.isPending || adjust.isPending || transfer.isPending || display.isPending;
+  const pending = receive.isPending || adjust.isPending || transfer.isPending;
 
   const [godownId, setGodownId] = useState("");
   const [toGodownId, setToGodownId] = useState("");
@@ -75,12 +74,12 @@ export function StockActionForm({
   const current = here?.qty ?? 0;
   const onDisplay = here?.displayQty ?? 0;
   const canConvert = product.unit === "sqft" && product.sqftPerPiece !== null;
-  const fixedUnit = action === "adjust" || action === "display";
+  const fixedUnit = action === "adjust";
   const qtyUnit: StockUnit = fixedUnit ? product.unit : unit;
   // Boxed tiles counted in pieces: type boxes + loose pieces.
   const ppb = product.piecesPerBox;
   const useBoxes = qtyUnit === "piece" && product.unit === "piece" && ppb !== null;
-  const allowZero = action === "adjust" || action === "display";
+  const allowZero = action === "adjust";
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -96,10 +95,6 @@ export function StockActionForm({
         if (note.trim().length < 3) return setError("Write a short reason, e.g. \"Counted on Monday\".");
         await adjust.mutateAsync({ productId: product.id, godownId, countedQty: qty, reason: note.trim() });
         toast.success(`${product.tileCode}: count set to ${showQty(qty, product)}.`);
-      } else if (action === "display") {
-        if (qty > current) return setError(`Only ${showQty(current, product)} is in this godown.`);
-        await display.mutateAsync({ productId: product.id, godownId, displayQty: qty, note });
-        toast.success(`${product.tileCode}: ${showQty(qty, product)} on display.`);
       } else {
         if (!toGodownId) return setError("Choose where to move the stock to.");
         if (toGodownId === godownId) return setError("Choose two different godowns.");
@@ -117,20 +112,16 @@ export function StockActionForm({
 
   const label =
     action === "adjust"
-      ? "Counted quantity (display pieces included)"
-      : action === "display"
-        ? "On display"
-        : useBoxes
-          ? "Quantity"
-          : `Quantity (${UNIT_LABEL[qtyUnit]})`;
+      ? "Counted quantity in this godown"
+      : useBoxes
+        ? "Quantity"
+        : `Quantity (${UNIT_LABEL[qtyUnit]})`;
   const hint =
     action === "adjust" && godownId
       ? `System shows ${showQty(current, product)} here.`
-      : action === "display" && godownId
-        ? `Now on display: ${showQty(onDisplay, product)} of ${showQty(current, product)}. Display pieces can't be moved or put on a slip.`
-        : action === "transfer" && godownId && onDisplay > 0
-          ? `${showQty(onDisplay, product)} is on display here and stays.`
-          : undefined;
+      : action === "transfer" && godownId && onDisplay > 0
+        ? `${showQty(onDisplay, product)} is on display here and stays.`
+        : undefined;
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
@@ -203,7 +194,7 @@ export function StockActionForm({
         </p>
       )}
       <Button type="submit" size="lg" loading={pending} className="self-start">
-        {action === "display" ? "Save display count" : ACTION_LABEL[action]}
+        {ACTION_LABEL[action]}
       </Button>
     </form>
   );

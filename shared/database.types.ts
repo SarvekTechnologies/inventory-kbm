@@ -128,6 +128,171 @@ export type Database = {
         }
         Relationships: []
       }
+      display_locations: {
+        Row: {
+          active: boolean
+          area: string
+          created_at: string
+          description: string | null
+          floor: string | null
+          id: string
+          location_key: string | null
+          section: string | null
+          spot: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          area: string
+          created_at?: string
+          description?: string | null
+          floor?: string | null
+          id?: string
+          location_key?: never
+          section?: string | null
+          spot?: string | null
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          area?: string
+          created_at?: string
+          description?: string | null
+          floor?: string | null
+          id?: string
+          location_key?: never
+          section?: string | null
+          spot?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      display_movements: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          godown_id: string
+          group_id: string
+          id: number
+          kind: string
+          location_id: string
+          note: string | null
+          product_id: string
+          qty: number
+          txn_no: string | null
+          unit: Database["public"]["Enums"]["stock_unit"]
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          godown_id: string
+          group_id: string
+          id?: never
+          kind: string
+          location_id: string
+          note?: string | null
+          product_id: string
+          qty: number
+          txn_no?: never
+          unit: Database["public"]["Enums"]["stock_unit"]
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          godown_id?: string
+          group_id?: string
+          id?: never
+          kind?: string
+          location_id?: string
+          note?: string | null
+          product_id?: string
+          qty?: number
+          txn_no?: never
+          unit?: Database["public"]["Enums"]["stock_unit"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "display_movements_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "display_movements_godown_id_fkey"
+            columns: ["godown_id"]
+            isOneToOne: false
+            referencedRelation: "godowns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "display_movements_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "display_locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "display_movements_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      display_stock: {
+        Row: {
+          location_id: string
+          placed_at: string
+          product_id: string
+          qty: number
+          source_godown_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          location_id: string
+          placed_at?: string
+          product_id: string
+          qty?: number
+          source_godown_id: string
+          updated_at?: string
+        }
+        Update: {
+          location_id?: string
+          placed_at?: string
+          product_id?: string
+          qty?: number
+          source_godown_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "display_stock_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "display_locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "display_stock_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "display_stock_source_godown_id_fkey"
+            columns: ["source_godown_id"]
+            isOneToOne: false
+            referencedRelation: "godowns"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       godowns: {
         Row: {
           active: boolean
@@ -329,6 +494,7 @@ export type Database = {
           category_id: string | null
           company_id: string
           created_at: string
+          display_total: number
           id: string
           image_path: string | null
           is_low_stock: boolean | null
@@ -349,6 +515,7 @@ export type Database = {
           category_id?: string | null
           company_id: string
           created_at?: string
+          display_total?: number
           id?: string
           image_path?: string | null
           is_low_stock?: never
@@ -368,6 +535,7 @@ export type Database = {
           category_id?: string | null
           company_id?: string
           created_at?: string
+          display_total?: number
           id?: string
           image_path?: string | null
           is_low_stock?: never
@@ -634,6 +802,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      _display_label: { Args: { p_location_id: string }; Returns: string }
       _fail: {
         Args: { p_code: string; p_detail?: Json; p_message: string }
         Returns: undefined
@@ -701,6 +870,8 @@ export type Database = {
         Returns: {
           company_id: string
           company_name: string
+          display_pieces: number
+          display_sqft: number
           low_stock: number
           products: number
           total_pieces: number
@@ -752,6 +923,16 @@ export type Database = {
         Args: { p_reason: string; p_slip_id: string; p_version: number }
         Returns: Json
       }
+      return_from_display: {
+        Args: {
+          p_location_id: string
+          p_note?: string
+          p_product_id: string
+          p_qty: number
+          p_to_godown_id: string
+        }
+        Returns: Json
+      }
       reverse_slip: {
         Args: { p_reason: string; p_slip_id: string; p_version: number }
         Returns: Json
@@ -788,6 +969,16 @@ export type Database = {
         }
         Returns: Json
       }
+      transfer_to_display: {
+        Args: {
+          p_godown_id: string
+          p_location_id: string
+          p_note?: string
+          p_product_id: string
+          p_qty: number
+        }
+        Returns: Json
+      }
       update_slip: {
         Args: {
           p_customer_name?: string
@@ -811,6 +1002,8 @@ export type Database = {
         | "slip_finalize"
         | "slip_reverse"
         | "import"
+        | "to_display"
+        | "from_display"
       slip_source: "manual" | "upload"
       slip_status:
         | "draft"
@@ -956,6 +1149,8 @@ export const Constants = {
         "slip_finalize",
         "slip_reverse",
         "import",
+        "to_display",
+        "from_display",
       ],
       slip_source: ["manual", "upload"],
       slip_status: [

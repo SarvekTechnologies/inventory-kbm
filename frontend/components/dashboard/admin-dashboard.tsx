@@ -188,8 +188,10 @@ export function CompanyTable() {
                 <th className="py-2 pr-3 font-medium">Company</th>
                 <th className="py-2 pr-3 text-right font-medium">Tiles</th>
                 <th className="py-2 pr-3 text-right font-medium">Low stock</th>
-                <th className="py-2 pr-3 text-right font-medium">Pieces</th>
-                <th className="py-2 text-right font-medium">Sq. Ft.</th>
+                <th className="py-2 pr-3 text-right font-medium">Pieces in godowns</th>
+                <th className="py-2 pr-3 text-right font-medium">On display</th>
+                <th className="py-2 pr-3 text-right font-medium">Total pieces</th>
+                <th className="py-2 text-right font-medium">Sq. Ft. (total)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -203,7 +205,9 @@ export function CompanyTable() {
                   <td className="py-2.5 pr-3 text-right tabular-nums">{formatNumber(r.products)}</td>
                   <td className={cn("py-2.5 pr-3 text-right tabular-nums", r.lowStock > 0 && "font-semibold text-warning")}>{formatNumber(r.lowStock)}</td>
                   <td className="py-2.5 pr-3 text-right tabular-nums">{formatNumber(r.totalPieces)}</td>
-                  <td className="py-2.5 text-right tabular-nums">{formatNumber(r.totalSqft)}</td>
+                  <td className="py-2.5 pr-3 text-right tabular-nums">{formatNumber(r.displayPieces)}</td>
+                  <td className="py-2.5 pr-3 text-right font-semibold tabular-nums">{formatNumber(r.totalPieces + r.displayPieces)}</td>
+                  <td className="py-2.5 text-right tabular-nums">{formatNumber(r.totalSqft + r.displaySqft)}</td>
                 </tr>
               ))}
             </tbody>

@@ -1,13 +1,6 @@
-import type { Metadata } from "next";
-import { RequirePermission } from "@/frontend/components/layout/require-permission";
-import { StockOperationPage } from "@/frontend/components/stock-ops/stock-operation-page";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Display pieces" };
-
+// "Display pieces" moved to the Display Area section.
 export default function Page() {
-  return (
-    <RequirePermission permission="stock.adjust">
-      <StockOperationPage action="display" />
-    </RequirePermission>
-  );
+  redirect("/admin/display/transfer");
 }

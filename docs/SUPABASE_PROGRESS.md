@@ -203,3 +203,40 @@ No database change; existing stock is untouched (it is stored in pieces).
   - TA-102 was set to 1 box = 4 pcs (32 sq ft from the 2x4 size). It now shows 5 boxes + 3 pcs, with 23 pieces unchanged.
   - Upload preview: TA-101 2 boxes + 1 = 13 pcs / 33.583 sq ft; TA-102 3 + 2 = 14 / 112; TA-103's row "8 per box" was flagged and the saved 5 was used.
   - The upload was not saved.
+
+## Smart box-size auto-fill + Display Areas (2026-12-05)
+
+**Auto-fill on Add products & stock (type-in rows)**
+- The box size typed in row 1 (Pcs/box, Sq ft/box) fills every row below. A new row copies the row above it.
+- Changing one row keeps that row's own values. If row 1 changes later while other rows have their own values, the page asks "Apply to all rows" or "Keep their values".
+- Tiles that already have a box size show it as "N saved" and use it. Copied values never override a saved box size; values typed into a row are used.
+- The last box size used is remembered for the browser tab ("Use for all rows", and it is pre-filled after saving).
+- Rules: `frontend/lib/conversion-fill.ts` (6 unit tests).
+
+**Display Areas** (migrations 13 and 14; pushed to the cloud DB after `--dry-run`)
+- Tables:
+  - `display_locations`: area, floor, rack/wall/section, exact spot, description, active; unique per place; no deletes.
+  - `display_stock`: per tile, place and source godown.
+  - `display_movements`: history, ids `DSP-000001` and up.
+- New column `products.display_total`. Totals:
+  - godown stock = `total_qty`, as before; slips and low stock still use it;
+  - physical stock = `total_qty + display_total`.
+- `transfer_to_display` and `return_from_display` (admin only):
+  - each runs in one transaction and also writes the stock ledger (`to_display` / `from_display`) and the activity log;
+  - locks are always taken in the order stock → display → product;
+  - you can't take more than a godown has or return more than is on display, and part-box quantities work.
+- One-time move: the old "on display" mark (TA-101, 8 pieces in TEST Godown A) became display location "Display (from TEST Godown A)", recorded as DSP-000001. The physical total is unchanged (213).
+- `set_display_qty` and `stock.display_qty` are left in place but have no UI any more.
+- `company_stock_summary` now also returns display pieces and Sq. Ft.
+- UI:
+  - new sidebar section **Display Area**: Display locations, Transfer to display (with a review step), Display stock (filters: company, size, tile code, location), Return stock, Display history (search by tile or DSP id; filters: type, location, dates);
+  - the old "Display pieces" page redirects to Transfer to display;
+  - the tile page, inventory list, dashboard and Excel export show godown, display and total stock.
+- Checks: 113 unit tests and 173 DB tests pass (04_display_areas: 36); `next build` is OK.
+- Browser run as admin:
+  - location "TEST Front Display · Ground · Wall 2 · Left panel" created; a duplicate was refused;
+  - 3 pcs of TA-102 transferred (DSP-000002; refused at 19 > 18 available);
+  - 1 pc returned to TEST Godown B (DSP-000003; refused at 4 > 3);
+  - TA-102: 21 in godowns + 2 on display = 23;
+  - dashboard: 237 + 10 = 247.
+- All TEST data was kept.

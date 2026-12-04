@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Camera, Trash2 } from "lucide-react";
+import { ArrowLeft, Camera, MonitorUp, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -18,6 +18,7 @@ import { Select } from "@/frontend/components/ui/select";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { useToast } from "@/frontend/components/ui/toast";
 import { cn } from "@/frontend/lib/cn";
+import { locationLabel, useProductDisplay } from "@/frontend/queries/display";
 import { inventoryKeys, useProduct, useProductStock, type ProductRow } from "@/frontend/queries/inventory";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { productImageUrl, uploadProductPhoto } from "@/frontend/queries/product-photos";
@@ -65,7 +66,20 @@ function ProductView({ product: p }: { product: ProductRow }) {
             <CardTitle>Stock</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
+            <dl className="grid grid-cols-3 gap-2 text-center">
+              {[
+                ["In godowns", p.totalQty],
+                ["On display", p.displayTotal],
+                ["Total stock", p.totalQty + p.displayTotal],
+              ].map(([label, qty]) => (
+                <div key={label} className="rounded-control bg-surface-muted px-2 py-2">
+                  <dt className="text-xs text-muted">{label}</dt>
+                  <dd className="font-semibold tabular-nums">{showQty(qty as number, p)}</dd>
+                </div>
+              ))}
+            </dl>
             <div>
+              <p className="text-sm text-muted">Available in godowns (for slips)</p>
               <p className="text-3xl font-semibold tabular-nums">{showQty(p.totalQty, p)}</p>
               {p.unit === "piece" && (
                 <p className="text-muted">
@@ -101,6 +115,7 @@ function ProductView({ product: p }: { product: ProductRow }) {
                   ))}
               </ul>
             )}
+            <DisplayPlaces product={p} />
             <div className="flex flex-wrap gap-2" role="group" aria-label="Stock actions">
               {(Object.keys(ACTION_LABEL) as StockAction[]).map((a) => (
                 <Button key={a} size="lg" variant={action === a ? "primary" : "outline"} aria-pressed={action === a} onClick={() => setAction(action === a ? null : a)}>
@@ -369,6 +384,40 @@ function DangerZone({ product: p }: { product: ProductRow }) {
           </>
         }
       />
+    </div>
+  );
+}
+
+/** Where this tile is on display, with links to move pieces there and back. */
+function DisplayPlaces({ product: p }: { product: ProductRow }) {
+  const places = useProductDisplay(p.id);
+  const rows = places.data ?? [];
+  return (
+    <div className="flex flex-col gap-2">
+      {rows.length > 0 && (
+        <ul className="divide-y divide-border rounded-control border border-border" aria-label="On display">
+          {rows.map((r) => (
+            <li key={`${r.locationId}-${r.sourceGodownId}`} className="flex flex-wrap justify-between gap-x-3 px-3 py-2.5">
+              <span>
+                <MonitorUp className="mr-1 inline size-4 text-primary" aria-hidden />
+                {locationLabel(r.location)}
+                <span className="block text-xs text-muted">from {r.sourceGodown}</span>
+              </span>
+              <span className="font-semibold tabular-nums">{showQty(r.qty, p)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap gap-3 text-sm">
+        <Link href="/admin/display/transfer" className="font-medium text-primary underline">
+          Transfer to display
+        </Link>
+        {rows.length > 0 && (
+          <Link href="/admin/display/return" className="font-medium text-primary underline">
+            Return from display
+          </Link>
+        )}
+      </div>
     </div>
   );
 }

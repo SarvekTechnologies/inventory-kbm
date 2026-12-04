@@ -2,10 +2,11 @@
 
 import { ArrowLeft, CheckCircle2, Download, FileSpreadsheet, Keyboard, Loader2, Upload } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChoiceButtons } from "@/frontend/components/inventory-add/choice-buttons";
 import { PreviewTable, SummaryChips } from "@/frontend/components/inventory-add/preview-table";
 import { isBlankTypeRow, newTypeRow, TypeInRows, type TypeRow } from "@/frontend/components/inventory-add/type-in-rows";
+import { followFirst, parseLastConversion, readLastConversion, subscribeLastConversion } from "@/frontend/lib/conversion-fill";
 import { Button } from "@/frontend/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/frontend/components/ui/card";
 import { Field, Input } from "@/frontend/components/ui/input";
@@ -14,13 +15,14 @@ import { useToast } from "@/frontend/components/ui/toast";
 import { useOnlineStatus } from "@/frontend/hooks/use-online-status";
 import { ApiClientError } from "@/frontend/lib/api-client";
 import { downloadTemplate, readTable } from "@/frontend/lib/read-sheet";
-import { fetchExisting, saveRows, useInvalidateAfterAdd, type SaveResult } from "@/frontend/queries/inventory-add";
+import { fetchExisting, saveRows, useInvalidateAfterAdd, useSavedConversions, type SaveResult } from "@/frontend/queries/inventory-add";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { uploadProductPhoto } from "@/frontend/queries/product-photos";
 import {
   checkRows,
   normalizeText,
   parseQuantity,
+  productKey,
   rowsFromTable,
   summarize,
   UNIT_LABEL,
@@ -90,6 +92,15 @@ export function AddInventory() {
   const godownName = activeGodowns.find((g) => g.id === settings.godownId)?.name ?? "";
   const lowStock = settings.lowStock.trim() ? parseQuantity(settings.lowStock) : null;
 
+  // Box size last used in this tab, and box sizes already saved on the typed tiles.
+  const lastUsed = parseLastConversion(useSyncExternalStore(subscribeLastConversion, readLastConversion, () => null));
+  const company = activeCompanies.find((c) => c.id === settings.companyId);
+  const savedConversions = useSavedConversions(
+    mode === "type" ? company : undefined,
+    typeRows.map((r) => r.tileCode),
+  ).data;
+  const savedFor = (tileCode: string) => (company ? savedConversions?.get(productKey(company.name, tileCode)) : undefined);
+
   /** Rows from the form, or from the file (defaults fill empty cells). */
   function buildRows(): UploadRow[] | null {
     const found: string[] = [];
@@ -128,11 +139,20 @@ export function AddInventory() {
   }
 
   async function check() {
-    const rows = buildRows();
+    let rows = buildRows();
     if (!rows) return;
     setChecking(true);
     try {
       const existing = await fetchExisting(rows, activeCompanies);
+      if (mode === "type") {
+        // Copied (not typed) box sizes give way to the one saved on the tile.
+        const filled = typeRows.filter((r) => !isBlankTypeRow(r));
+        rows = rows.map((r, i) =>
+          !filled[i]?.convTyped && existing.get(productKey(r.company, r.tileCode))?.piecesPerBox
+            ? { ...r, piecesPerBox: null, sqftPerBox: null }
+            : r,
+        );
+      }
       const all = (list: { name?: string; label?: string }[] | undefined) =>
         new Set((list ?? []).map((x) => normalizeText(x.name ?? x.label ?? "")));
       setChecked(
@@ -213,7 +233,9 @@ export function AddInventory() {
     setPhotoFailures([]);
     setFile(null);
     setProblems([]);
-    setTypeRows(Array.from({ length: START_ROWS }, () => newTypeRow()));
+    // Keep going with the box size used last.
+    const last = parseLastConversion(readLastConversion()) ?? undefined;
+    setTypeRows(Array.from({ length: START_ROWS }, () => newTypeRow(followFirst(last))));
   }
 
   if (loadError) {
@@ -431,7 +453,7 @@ export function AddInventory() {
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           {mode === "type" ? (
-            <TypeInRows rows={typeRows} onChange={setTypeRows} unit={settings.unit} />
+            <TypeInRows rows={typeRows} onChange={setTypeRows} unit={settings.unit} saved={savedFor} lastUsed={lastUsed} />
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-2">
