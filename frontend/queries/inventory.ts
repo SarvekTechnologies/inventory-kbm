@@ -33,6 +33,9 @@ export interface ProductRow {
   categoryName: string | null;
   unit: StockUnit;
   sqftPerPiece: number | null;
+  /** This tile's own box size (null = not set). */
+  piecesPerBox: number | null;
+  sqftPerBox: number | null;
   lowStockThreshold: number;
   totalQty: number;
   isLowStock: boolean;
@@ -42,7 +45,7 @@ export interface ProductRow {
 }
 
 export const PRODUCT_COLUMNS =
-  "id, tile_code, tile_code_norm, company_id, size_id, category_id, stock_unit, sqft_per_piece, low_stock_threshold, total_qty, is_low_stock, image_path, active, updated_at, companies(name), sizes(label), categories(name)";
+  "id, tile_code, tile_code_norm, company_id, size_id, category_id, stock_unit, sqft_per_piece, pieces_per_box, sqft_per_box, low_stock_threshold, total_qty, is_low_stock, image_path, active, updated_at, companies(name), sizes(label), categories(name)";
 
 interface RawProduct {
   id: string;
@@ -53,6 +56,8 @@ interface RawProduct {
   category_id: string | null;
   stock_unit: StockUnit;
   sqft_per_piece: number | null;
+  pieces_per_box: number | null;
+  sqft_per_box: number | null;
   low_stock_threshold: number;
   total_qty: number;
   is_low_stock: boolean | null;
@@ -77,6 +82,8 @@ export function toProductRow(r: RawProduct): ProductRow {
     categoryName: r.categories?.name ?? null,
     unit: r.stock_unit,
     sqftPerPiece: r.sqft_per_piece === null ? null : Number(r.sqft_per_piece),
+    piecesPerBox: r.pieces_per_box,
+    sqftPerBox: r.sqft_per_box === null ? null : Number(r.sqft_per_box),
     lowStockThreshold: Number(r.low_stock_threshold),
     totalQty: Number(r.total_qty),
     isLowStock: Boolean(r.is_low_stock),
@@ -142,16 +149,24 @@ export function useProduct(id: string) {
 export interface GodownStock {
   godownId: string;
   godownName: string;
+  /** Everything in the godown, display included. */
   qty: number;
+  /** Part of `qty` kept out on display: can't be moved or loaded. */
+  displayQty: number;
 }
 
 /** Stock per godown for one product — loaded only when asked for. */
 export async function fetchProductStock(productId: string): Promise<GodownStock[]> {
   const rows = unwrap(
-    await getSupabase().from("stock").select("godown_id, qty, godowns(name)").eq("product_id", productId),
-  ) as unknown as { godown_id: string; qty: number; godowns: { name: string } | null }[];
+    await getSupabase().from("stock").select("godown_id, qty, display_qty, godowns(name)").eq("product_id", productId),
+  ) as unknown as { godown_id: string; qty: number; display_qty: number; godowns: { name: string } | null }[];
   return rows
-    .map((r) => ({ godownId: r.godown_id, godownName: r.godowns?.name ?? "", qty: Number(r.qty) }))
+    .map((r) => ({
+      godownId: r.godown_id,
+      godownName: r.godowns?.name ?? "",
+      qty: Number(r.qty),
+      displayQty: Number(r.display_qty),
+    }))
     .sort((a, b) => a.godownName.localeCompare(b.godownName));
 }
 

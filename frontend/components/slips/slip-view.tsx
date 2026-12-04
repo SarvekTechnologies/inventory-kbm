@@ -14,6 +14,7 @@ import { Textarea } from "@/frontend/components/ui/textarea";
 import { useToast } from "@/frontend/components/ui/toast";
 import { ApiClientError } from "@/frontend/lib/api-client";
 import { useAttachmentUrl, useSlip, useSlipAction, type SlipAction, type SlipDetail } from "@/frontend/queries/slips";
+import { formatBoxes } from "@/shared/boxes";
 import { formatQty } from "@/shared/catalog";
 import { isShortageList, type Shortage } from "@/shared/slips";
 
@@ -166,7 +167,16 @@ function Lines({ slip: s }: { slip: SlipDetail }) {
                     {l.companyName} · {l.sizeLabel} · {l.godownName}
                   </span>
                 </span>
-                <span className="font-semibold tabular-nums">{formatQty(l.qty, l.unit)}</span>
+                <span className="text-right font-semibold tabular-nums">
+                  {l.unit === "piece" && l.piecesPerBox ? (
+                    <>
+                      {formatBoxes(l.qty, l.piecesPerBox)}
+                      <span className="block text-sm font-normal text-muted">{formatQty(l.qty, "piece")}</span>
+                    </>
+                  ) : (
+                    formatQty(l.qty, l.unit)
+                  )}
+                </span>
               </li>
             ))}
           </ol>
@@ -220,7 +230,8 @@ function Actions({ slip: s, area, onEdit }: { slip: SlipDetail; area: "admin" | 
             <ul className="list-inside list-disc">
               {shortages.map((x) => (
                 <li key={`${x.product_id}-${x.godown_id}`}>
-                  {x.tile_code} in {x.godown}: need {formatQty(Number(x.needed), x.unit)}, only {formatQty(Number(x.available), x.unit)} there
+                  {x.tile_code} in {x.godown}: need {formatQty(Number(x.needed), x.unit)}, only {formatQty(Number(x.available), x.unit)} free there
+                  {Number(x.on_display ?? 0) > 0 ? ` (${formatQty(Number(x.on_display), x.unit)} more on display)` : ""}
                 </li>
               ))}
             </ul>

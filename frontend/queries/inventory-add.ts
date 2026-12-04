@@ -12,14 +12,18 @@ import {
   SAVE_CHUNK,
   toImportPayload,
   type CheckedRow,
+  type ExistingProduct,
   type UploadRow,
 } from "@/shared/inventory-upload";
 
 /**
- * Which of these rows' tile codes already exist? One small query per company
- * (and per 200 codes), reading only two columns — never the whole inventory.
+ * Which of these rows' tile codes already exist, and what box size is saved
+ * on each? One small query per company (and per 200 codes) — never the whole inventory.
  */
-export async function fetchExistingKeys(rows: UploadRow[], companies: { id: string; name: string }[]): Promise<Set<string>> {
+export async function fetchExisting(
+  rows: UploadRow[],
+  companies: { id: string; name: string }[],
+): Promise<Map<string, ExistingProduct>> {
   const idByName = new Map(companies.map((c) => [normalizeText(c.name), c.id]));
   const codesByCompany = new Map<string, Set<string>>();
   for (const r of rows) {
@@ -30,14 +34,24 @@ export async function fetchExistingKeys(rows: UploadRow[], companies: { id: stri
     codesByCompany.get(id)!.add(code);
   }
   const nameById = new Map(companies.map((c) => [c.id, c.name]));
-  const existing = new Set<string>();
+  const existing = new Map<string, ExistingProduct>();
   const supabase = getSupabase();
   for (const [companyId, codes] of codesByCompany) {
     for (const part of chunk([...codes], 200)) {
       const found = unwrap(
-        await supabase.from("products").select("tile_code_norm").eq("company_id", companyId).in("tile_code_norm", part),
+        await supabase
+          .from("products")
+          .select("tile_code_norm, stock_unit, pieces_per_box, sqft_per_box, sqft_per_piece")
+          .eq("company_id", companyId)
+          .in("tile_code_norm", part),
       );
-      for (const p of found) existing.add(productKey(nameById.get(companyId) ?? "", p.tile_code_norm ?? ""));
+      for (const p of found)
+        existing.set(productKey(nameById.get(companyId) ?? "", p.tile_code_norm ?? ""), {
+          unit: p.stock_unit,
+          piecesPerBox: p.pieces_per_box,
+          sqftPerBox: p.sqft_per_box === null ? null : Number(p.sqft_per_box),
+          sqftPerPiece: p.sqft_per_piece === null ? null : Number(p.sqft_per_piece),
+        });
     }
   }
   return existing;

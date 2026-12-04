@@ -52,6 +52,23 @@ describe("checkSlipLines", () => {
   });
 });
 
+describe("boxed tiles on a slip", () => {
+  it("total = boxes x this tile's pieces per box + loose pieces", () => {
+    const r = checkSlipLines([
+      line({ piecesPerBox: 6, boxesText: "10", qtyText: "3" }),
+      line({ productId: "p2", piecesPerBox: 5, boxesText: "2", qtyText: "" }),
+    ]);
+    expect(r.errors.size).toBe(0);
+    expect(r.payload.map((p) => p.qty)).toEqual([63, 10]);
+  });
+  it("needs boxes or loose pieces, and whole boxes", () => {
+    const empty = line({ piecesPerBox: 6, boxesText: "", qtyText: "" });
+    expect(checkSlipLines([empty]).errors.get(empty.key)).toBe("Enter boxes, loose pieces, or both.");
+    const half = line({ piecesPerBox: 6, boxesText: "1.5", qtyText: "" });
+    expect(checkSlipLines([half]).errors.get(half.key)).toBe("Boxes must be a whole number.");
+  });
+});
+
 describe("helpers", () => {
   it("normalises vehicle numbers", () => {
     expect(normalizeVehicle("  rj14  ab 1234 ")).toBe("RJ14 AB 1234");

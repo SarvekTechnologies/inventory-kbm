@@ -4,7 +4,13 @@
  *
  * The database function `import_products` re-validates everything; checks
  * here exist so the admin sees every problem in the preview, before saving.
+ *
+ * Boxes: every tile has its own "pieces per box". Existing tiles always use
+ * the box size saved on the tile; new tiles must bring theirs in the row.
+ * Total pieces = (boxes × pieces per box) + loose pieces.
  */
+
+import { sqftForPieces, type BoxSize } from "./boxes";
 
 export const STOCK_UNITS = ["piece", "sqft"] as const;
 export type StockUnit = (typeof STOCK_UNITS)[number];
@@ -50,6 +56,9 @@ export interface UploadRow {
   company: string;
   size: string;
   tileCode: string;
+  /** Whole boxes (optional). */
+  boxes?: number | null;
+  /** Loose quantity, in `unit` (pieces unless the unit is Sq. Ft.). */
   quantity: number | null;
   unit: StockUnit | null;
   /** Text as typed, to explain an unknown unit. */
@@ -58,6 +67,26 @@ export interface UploadRow {
   lowStock?: number | null;
   category?: string;
   sqftPerPiece?: number | null;
+  /** Box size from the file/form: used for new tiles (and existing ones without a saved size). */
+  piecesPerBox?: number | null;
+  sqftPerBox?: number | null;
+}
+
+/** What we know about a tile that is already saved. */
+export interface ExistingProduct extends BoxSize {
+  unit: StockUnit;
+}
+
+/** Quantities worked out for the preview. */
+export interface RowCalc {
+  /** Box size used, and where it came from. */
+  piecesPerBox: number | null;
+  sqftPerBox: number | null;
+  boxSizeFrom: "saved" | "file" | null;
+  /** Total pieces = boxes × pieces per box + loose pieces (null for Sq. Ft. rows). */
+  pieces: number | null;
+  /** Area of the total, using this tile's own conversion (null if unknown). */
+  sqft: number | null;
 }
 
 export type RowStatus = "new" | "add-stock" | "skip" | "error";
@@ -66,6 +95,7 @@ export interface CheckedRow extends UploadRow {
   status: RowStatus;
   /** Plain-English problems (errors) or notes (skip / add-stock). */
   messages: string[];
+  calc: RowCalc;
 }
 
 export interface CheckContext {
@@ -74,8 +104,8 @@ export interface CheckContext {
   sizes: Set<string>;
   godowns: Set<string>;
   categories: Set<string>;
-  /** Existing products as `${normalizeText(company)}|${normalizeText(tileCode)}`. */
-  existing: Set<string>;
+  /** Existing products, keyed `${normalizeText(company)}|${normalizeText(tileCode)}`, with their saved box size. */
+  existing: Map<string, ExistingProduct>;
   /** Create companies / sizes / categories that don't exist yet. */
   createMissing: boolean;
   /** What to do when the tile code already exists for that company. */
@@ -85,6 +115,8 @@ export interface CheckContext {
 export const productKey = (company: string, tileCode: string) => `${normalizeText(company)}|${normalizeText(tileCode)}`;
 
 const isWhole = (n: number) => Number.isInteger(n);
+const given = (n: number | null | undefined): n is number => n !== null && n !== undefined;
+const fmt = (n: number) => n.toLocaleString("en-IN");
 const decimals = (n: number) => (String(n).split(".")[1] ?? "").length;
 
 /**
@@ -117,14 +149,36 @@ export function checkRows(rows: UploadRow[], ctx: CheckContext): CheckedRow[] {
     }
 
     const qty = row.quantity;
+    let qtyOk = true;
     if (qty !== null) {
-      if (Number.isNaN(qty)) errors.push("Quantity must be a number.");
+      qtyOk = false;
+      if (Number.isNaN(qty)) errors.push("Loose quantity must be a number.");
       else if (qty < 0) errors.push("Quantity can't be negative.");
       else if (row.unit === "piece" && !isWhole(qty)) errors.push("Pieces must be a whole number.");
       else if (row.unit === "sqft" && decimals(qty) > 3) errors.push("Sq. Ft. can have at most 3 decimal places.");
-      else if (qty > 0 && !row.godown.trim()) errors.push("Choose the godown where this stock is kept.");
-      else if (qty > 0 && !ctx.godowns.has(normalizeText(row.godown))) errors.push(`Godown "${row.godown}" is not in the list.`);
+      else qtyOk = true;
     }
+    const boxes = row.boxes ?? null;
+    let boxesOk = true;
+    if (boxes !== null) {
+      boxesOk = false;
+      if (Number.isNaN(boxes)) errors.push("Boxes must be a number.");
+      else if (boxes < 0) errors.push("Boxes can't be negative.");
+      else if (!isWhole(boxes)) errors.push("Boxes must be a whole number.");
+      else boxesOk = true;
+    }
+    const hasStock = (qtyOk && (qty ?? 0) > 0) || (boxesOk && (boxes ?? 0) > 0);
+    if (hasStock && !row.godown.trim()) errors.push("Choose the godown where this stock is kept.");
+    else if (hasStock && !ctx.godowns.has(normalizeText(row.godown))) errors.push(`Godown "${row.godown}" is not in the list.`);
+
+    // Box size typed in the row (only used where the tile has none saved).
+    const filePpb = row.piecesPerBox ?? null;
+    const fileSpb = row.sqftPerBox ?? null;
+    if (given(filePpb) && (Number.isNaN(filePpb) || !isWhole(filePpb) || filePpb < 1 || filePpb > 10000))
+      errors.push("Pieces per box must be a whole number from 1 to 10,000.");
+    if (given(fileSpb) && (Number.isNaN(fileSpb) || fileSpb <= 0 || decimals(fileSpb) > 3))
+      errors.push("Sq. Ft. per box must be more than 0 (at most 3 decimals).");
+    if (given(fileSpb) && !given(filePpb)) errors.push("Enter pieces per box together with Sq. Ft. per box.");
 
     if (row.lowStock !== undefined && row.lowStock !== null && (Number.isNaN(row.lowStock) || row.lowStock < 0))
       errors.push("Low-stock alert must be 0 or more.");
@@ -132,6 +186,7 @@ export function checkRows(rows: UploadRow[], ctx: CheckContext): CheckedRow[] {
       errors.push("Sq. Ft. per piece must be more than 0.");
 
     let status: RowStatus = "new";
+    let saved: ExistingProduct | undefined;
     if (row.company && row.tileCode) {
       const key = productKey(row.company, row.tileCode);
       const first = seen.get(key);
@@ -139,8 +194,9 @@ export function checkRows(rows: UploadRow[], ctx: CheckContext): CheckedRow[] {
         errors.push(`Same tile code as row ${first} for this company.`);
       } else {
         seen.set(key, row.row);
-        if (ctx.existing.has(key)) {
-          if (ctx.onExisting === "add_stock" && (qty ?? 0) > 0) {
+        saved = ctx.existing.get(key);
+        if (saved) {
+          if (ctx.onExisting === "add_stock" && hasStock) {
             status = "add-stock";
             notes.push("Already exists — the quantity will be added to its stock.");
           } else {
@@ -151,8 +207,47 @@ export function checkRows(rows: UploadRow[], ctx: CheckContext): CheckedRow[] {
       }
     }
 
-    if (errors.length) return { ...row, status: "error", messages: errors };
-    return { ...row, status, messages: notes };
+    // Which box size applies: the tile's saved one always wins.
+    const validFileSize = given(filePpb) && !Number.isNaN(filePpb) && isWhole(filePpb) && filePpb >= 1;
+    const calc: RowCalc = { piecesPerBox: null, sqftPerBox: null, boxSizeFrom: null, pieces: null, sqft: null };
+    if (saved?.piecesPerBox) {
+      calc.piecesPerBox = saved.piecesPerBox;
+      calc.sqftPerBox = saved.sqftPerBox;
+      calc.boxSizeFrom = "saved";
+      if (validFileSize && filePpb !== saved.piecesPerBox)
+        notes.push(`Uses the saved box size (${saved.piecesPerBox} per box), not ${fmt(filePpb)} from this row.`);
+    } else if (validFileSize) {
+      calc.piecesPerBox = filePpb;
+      calc.sqftPerBox = given(fileSpb) && fileSpb > 0 ? fileSpb : null;
+      calc.boxSizeFrom = "file";
+      if (saved && status === "add-stock") notes.push("This box size will be saved on the tile.");
+    }
+
+    if (!saved && row.tileCode) {
+      // New tile: its box size must come with it (never a common default).
+      if (!given(filePpb)) errors.push("New tile: enter its pieces per box.");
+      if (!given(fileSpb)) errors.push("New tile: enter its Sq. Ft. per box.");
+    }
+    if (boxesOk && (boxes ?? 0) > 0 && !calc.piecesPerBox && !errors.some((e) => e.startsWith("New tile")))
+      errors.push("This tile has no pieces per box saved. Enter it in the row, or use loose pieces only.");
+
+    const size: BoxSize = {
+      piecesPerBox: calc.piecesPerBox,
+      sqftPerBox: calc.sqftPerBox,
+      sqftPerPiece: saved?.sqftPerPiece ?? (given(row.sqftPerPiece) && row.sqftPerPiece > 0 ? row.sqftPerPiece : null),
+    };
+    const b = boxesOk ? (boxes ?? 0) : 0;
+    const loose = qtyOk ? (qty ?? 0) : 0;
+    if (row.unit === "sqft") {
+      const boxArea = b > 0 ? (size.sqftPerBox ? b * size.sqftPerBox : size.piecesPerBox ? sqftForPieces(b * size.piecesPerBox, size) : null) : 0;
+      calc.sqft = boxArea === null ? null : Math.round((boxArea + loose) * 1000) / 1000;
+    } else {
+      calc.pieces = b * (size.piecesPerBox ?? 0) + loose;
+      calc.sqft = sqftForPieces(calc.pieces, size);
+    }
+
+    if (errors.length) return { ...row, status: "error", messages: errors, calc };
+    return { ...row, status, messages: notes, calc };
   });
 }
 
@@ -185,11 +280,14 @@ export function toImportPayload(rows: CheckedRow[]) {
       size: r.size,
       tile_code: r.tileCode,
       unit: r.unit,
+      boxes: r.boxes ?? 0,
       quantity: r.quantity ?? 0,
       godown: r.godown,
       category: r.category || null,
       low_stock_threshold: r.lowStock ?? null,
       sqft_per_piece: r.sqftPerPiece ?? null,
+      pieces_per_box: r.piecesPerBox ?? null,
+      sqft_per_box: r.sqftPerBox ?? null,
     }));
 }
 
@@ -206,12 +304,15 @@ export const COLUMN_ALIASES = {
   company: ["company", "company name", "brand", "make"],
   size: ["size", "tile size"],
   tileCode: ["tile code", "code", "design", "design no", "design code", "item code", "product code", "tilecode"],
-  quantity: ["quantity", "qty", "stock", "opening stock", "quantity to add"],
+  boxes: ["boxes", "box", "no of boxes", "box qty", "boxes qty", "total boxes", "cartons", "ctn"],
+  quantity: ["loose pieces", "loose", "loose pcs", "loose qty", "pieces", "pcs", "quantity", "qty", "stock", "opening stock", "quantity to add"],
   unit: ["unit", "uom"],
   godown: ["godown", "warehouse", "location"],
   lowStock: ["low stock alert", "low stock", "minimum stock", "min stock", "reorder level"],
   category: ["category", "type"],
   sqftPerPiece: ["sq ft per piece", "sqft per piece", "sq. ft. per piece", "sft per piece", "area per piece"],
+  piecesPerBox: ["pieces per box", "pcs per box", "pieces/box", "pcs/box", "pc per box", "box packing", "packing"],
+  sqftPerBox: ["sq ft per box", "sqft per box", "sft per box", "sq ft/box", "sqft/box", "coverage per box", "area per box"],
 } as const;
 
 export type UploadColumn = keyof typeof COLUMN_ALIASES;
@@ -221,9 +322,12 @@ export const TEMPLATE_HEADERS: Record<UploadColumn, string> = {
   company: "Company",
   size: "Size",
   tileCode: "Tile code",
-  quantity: "Quantity",
+  boxes: "Boxes",
+  quantity: "Loose pieces",
   unit: "Unit",
   godown: "Godown",
+  piecesPerBox: "Pieces per box",
+  sqftPerBox: "Sq ft per box",
   lowStock: "Low stock alert",
   category: "Category",
   sqftPerPiece: "Sq ft per piece",
@@ -290,6 +394,7 @@ export function rowsFromTable(table: unknown[][], defaults: FileDefaults, firstR
       company: cell(r, "company") || defaults.company,
       size: cell(r, "size") || defaults.size,
       tileCode: cell(r, "tileCode"),
+      boxes: columns.boxes === undefined ? null : parseQuantity(r[columns.boxes] as unknown),
       quantity: parseQuantity(columns.quantity === undefined ? null : (r[columns.quantity] as unknown)),
       unit: unitText ? parseUnit(unitText) : defaults.unit,
       unitText: unitText || undefined,
@@ -297,6 +402,8 @@ export function rowsFromTable(table: unknown[][], defaults: FileDefaults, firstR
       lowStock: optionalNumber(r, "lowStock"),
       category: cell(r, "category") || undefined,
       sqftPerPiece: optionalNumber(r, "sqftPerPiece"),
+      piecesPerBox: optionalNumber(r, "piecesPerBox"),
+      sqftPerBox: optionalNumber(r, "sqftPerBox"),
     });
   });
   if (rows.length > MAX_UPLOAD_ROWS) problems.push(`The file has ${rows.length} rows. Upload at most ${MAX_UPLOAD_ROWS} at a time.`);

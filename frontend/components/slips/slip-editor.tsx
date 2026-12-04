@@ -14,10 +14,14 @@ import { useToast } from "@/frontend/components/ui/toast";
 import { fetchProduct, type ProductRow } from "@/frontend/queries/inventory";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { useCreateSlip, useUpdateSlip, type SlipDetail } from "@/frontend/queries/slips";
+import { describeBoxSize, splitBoxes, totalPieces } from "@/shared/boxes";
 import { isUuid, UNIT_LABEL, type StockUnit } from "@/shared/catalog";
-import { checkSlipLines, MAX_SLIP_LINES, normalizeVehicle, type SlipLineDraft } from "@/shared/slips";
+import { checkSlipLines, MAX_SLIP_LINES, normalizeVehicle, usesBoxes, type SlipLineDraft } from "@/shared/slips";
 
-function lineFrom(p: Pick<ProductRow, "id" | "tileCode" | "companyName" | "sizeLabel" | "unit" | "sqftPerPiece">, godownId = ""): SlipLineDraft {
+function lineFrom(
+  p: Pick<ProductRow, "id" | "tileCode" | "companyName" | "sizeLabel" | "unit" | "sqftPerPiece" | "piecesPerBox">,
+  godownId = "",
+): SlipLineDraft {
   return {
     key: crypto.randomUUID(),
     productId: p.id,
@@ -26,7 +30,9 @@ function lineFrom(p: Pick<ProductRow, "id" | "tileCode" | "companyName" | "sizeL
     sizeLabel: p.sizeLabel,
     stockUnit: p.unit,
     sqftPerPiece: p.sqftPerPiece,
+    piecesPerBox: p.piecesPerBox,
     godownId,
+    boxesText: "",
     qtyText: "",
     unit: p.unit,
   };
@@ -46,18 +52,25 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
   const update = useUpdateSlip();
 
   const [lines, setLines] = useState<SlipLineDraft[]>(() =>
-    (slip?.lines ?? []).map((l) => ({
-      key: String(l.id),
-      productId: l.productId,
-      tileCode: l.tileCode,
-      companyName: l.companyName,
-      sizeLabel: l.sizeLabel,
-      stockUnit: l.stockUnit,
-      sqftPerPiece: l.sqftPerPiece,
-      godownId: l.godownId,
-      qtyText: String(l.qty),
-      unit: l.unit,
-    })),
+    (slip?.lines ?? []).map((l) => {
+      // Saved in pieces; shown again as boxes + loose pieces for boxed tiles.
+      const boxed = l.unit === "piece" && l.stockUnit === "piece" && l.piecesPerBox;
+      const split = boxed ? splitBoxes(l.qty, l.piecesPerBox) : null;
+      return {
+        key: String(l.id),
+        productId: l.productId,
+        tileCode: l.tileCode,
+        companyName: l.companyName,
+        sizeLabel: l.sizeLabel,
+        stockUnit: l.stockUnit,
+        sqftPerPiece: l.sqftPerPiece,
+        piecesPerBox: l.piecesPerBox,
+        godownId: l.godownId,
+        boxesText: split?.boxes ? String(split.boxes) : "",
+        qtyText: split ? (split.loose ? String(split.loose) : "") : String(l.qty),
+        unit: l.unit,
+      };
+    }),
   );
   const [customerName, setCustomerName] = useState(slip?.customerName ?? "");
   const [vehicleNo, setVehicleNo] = useState(slip?.vehicleNo ?? "");
@@ -114,7 +127,11 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
           <ol className="flex flex-col gap-3">
             {lines.map((l, i) => {
               const convertible = l.stockUnit === "sqft" && l.sqftPerPiece !== null;
+              const boxed = usesBoxes(l);
               const err = errors.get(l.key);
+              const b = Number(l.boxesText || 0);
+              const lo = Number(l.qtyText || 0);
+              const total = boxed && Number.isFinite(b) && Number.isFinite(lo) ? totalPieces(b, lo, l.piecesPerBox ?? null) : null;
               return (
                 <li key={l.key} className={`rounded-card border p-3 ${err ? "border-danger" : "border-border"}`}>
                   <div className="mb-2 flex items-start justify-between gap-2">
@@ -122,13 +139,14 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
                       {i + 1}. {l.tileCode}
                       <span className="block text-sm font-normal text-muted">
                         {l.companyName} · {l.sizeLabel}
+                        {boxed ? ` · ${describeBoxSize(l.piecesPerBox ?? null, null)}` : ""}
                       </span>
                     </p>
                     <Button variant="ghost" size="icon" aria-label={`Remove ${l.tileCode}`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
                       <Trash2 className="size-5 text-danger" aria-hidden />
                     </Button>
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-[1fr_10rem_auto]">
+                  <div className={`grid gap-2 ${boxed ? "sm:grid-cols-[1fr_8rem_8rem]" : "sm:grid-cols-[1fr_10rem_auto]"}`}>
                     <Select aria-label={`Godown for ${l.tileCode}`} className="h-12 text-base" value={l.godownId || onlyGodown} onChange={(e) => patch(l.key, { godownId: e.target.value })}>
                       <option value="">Choose godown…</option>
                       {godowns.map((g) => (
@@ -137,8 +155,18 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
                         </option>
                       ))}
                     </Select>
-                    <Input aria-label={`Quantity of ${l.tileCode}`} className="h-12 text-base" inputMode="decimal" placeholder="Quantity" value={l.qtyText} onChange={(e) => patch(l.key, { qtyText: e.target.value })} />
-                    {convertible ? (
+                    {boxed && (
+                      <Input aria-label={`Boxes of ${l.tileCode}`} className="h-12 text-base" inputMode="numeric" placeholder="Boxes" value={l.boxesText ?? ""} onChange={(e) => patch(l.key, { boxesText: e.target.value })} />
+                    )}
+                    <Input
+                      aria-label={boxed ? `Loose pieces of ${l.tileCode}` : `Quantity of ${l.tileCode}`}
+                      className="h-12 text-base"
+                      inputMode="decimal"
+                      placeholder={boxed ? "Loose pieces" : "Quantity"}
+                      value={l.qtyText}
+                      onChange={(e) => patch(l.key, { qtyText: e.target.value })}
+                    />
+                    {boxed ? null : convertible ? (
                       <Select aria-label={`Unit for ${l.tileCode}`} className="h-12 text-base" value={l.unit} onChange={(e) => patch(l.key, { unit: e.target.value as StockUnit })}>
                         <option value="sqft">{UNIT_LABEL.sqft}</option>
                         <option value="piece">{UNIT_LABEL.piece}</option>
@@ -147,6 +175,9 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
                       <span className="flex h-12 items-center px-2 text-muted">{UNIT_LABEL[l.stockUnit]}</span>
                     )}
                   </div>
+                  {boxed && total !== null && total > 0 && (
+                    <p className="mt-2 text-sm text-muted">= {total.toLocaleString("en-IN")} pieces</p>
+                  )}
                   {err && (
                     <p role="alert" className="mt-2 text-sm text-danger">
                       {err}

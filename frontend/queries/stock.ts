@@ -105,11 +105,38 @@ export function useTransferStock() {
   });
 }
 
+export interface DisplayInput {
+  productId: string;
+  godownId: string;
+  /** How much of this godown's stock is on display, in the stock unit. */
+  displayQty: number;
+  note?: string;
+}
+
+/** Sets the display count of one godown. Display pieces can't be moved or loaded. */
+export function useSetDisplay() {
+  const refresh = useRefreshStock();
+  return useMutation({
+    mutationFn: async (v: DisplayInput) => {
+      assertOnline();
+      return unwrap(
+        await getSupabase().rpc("set_display_qty", {
+          p_product_id: v.productId,
+          p_godown_id: v.godownId,
+          p_display_qty: v.displayQty,
+          p_note: v.note || undefined,
+        }),
+      );
+    },
+    onSuccess: (_d, v) => refresh(v.productId),
+  });
+}
+
 // ── Product edits (admin; RLS + column grants keep stock totals out of reach) ──
 
 export type ProductUpdate = Pick<
   Database["public"]["Tables"]["products"]["Update"],
-  "tile_code" | "company_id" | "size_id" | "category_id" | "stock_unit" | "sqft_per_piece" | "low_stock_threshold" | "active" | "image_path"
+  "tile_code" | "company_id" | "size_id" | "category_id" | "stock_unit" | "sqft_per_piece" | "pieces_per_box" | "sqft_per_box" | "low_stock_threshold" | "active" | "image_path"
 >;
 
 export function useUpdateProduct() {

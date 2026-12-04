@@ -159,3 +159,34 @@ The login was created from Staff logins with a generated password. It is kept in
 **Not browser-tested:** product photo upload through the file picker, and uploading a real Excel/CSV file (the parsing is unit-tested).
 
 **Test data left behind:** company TEST Atom, size 2x4, TEST Godown A and B, tiles TA-101 and TA-102, slips LS-20261204-0001 (undone), LS-20261204-0002 (rejected), LS-20261204-0003 and -0004 (from staff, waiting for admin), two test images in `slip-uploads`, and the staff login `staff1`. Kept on purpose for checking by hand; do not delete without approval. Tiles with history can only be marked "No longer sold"; ledger rows can't be deleted.
+
+## Boxes, per-tile box size and display pieces (2026-12-04)
+
+Asked for: upload by boxes + loose pieces using each tile's own box size, sq. ft. from that tile's own conversion, a preview before saving, box size required for new tiles, and pieces kept on display that can't be sold.
+
+**Database** (both pushed after a dry run; additive only, no data changed):
+- `20261204000011_boxes_and_display.sql`: `products.pieces_per_box`, `stock.display_qty` (checked to be at most the godown's stock), `set_display_qty()` (admin, written to the activity log). New versions of `_apply_stock` (moves and slips can't take display pieces; a count lower than the display lowers the display), `finalize_slip` (shortage = stock − display), and `import_products` (whole `boxes`).
+- `20261204000012_sqft_per_box.sql`: `products.sqft_per_box`. `import_products` creates new tiles with their box size, fills it in on existing tiles that have none, and always uses the saved size otherwise. Sq. Ft. tiles get boxes × sq ft per box exactly.
+- Stock is still stored in pieces (or Sq. Ft.); boxes are only for entering and showing it.
+
+**App:**
+- Upload (typed and Excel/CSV): Boxes, Loose pieces, Pieces per box, Sq ft per box columns; template and help sheet updated. Preview shows box size (saved / from this row), total pieces and Sq. Ft. per row. New tiles without a box size are flagged.
+- Tile page: box size fields; stock as "35 boxes + 3 pcs", total pieces and Sq. Ft.; per godown "on display · free for slips". New action and page: Stock → Display pieces.
+- Receive / move / correct / display forms and slip lines take boxes + loose pieces with a live total.
+- Inventory list, dashboard, tile finder, slip view and Excel export show boxes.
+
+**Checks:** typecheck, lint, unit tests 101/101, database tests 137/137 (37 in `03_boxes_and_display.sql`).
+
+**Browser run as admin:**
+
+| Check | Result |
+|---|---|
+| Typed upload: TA-101 (existing, no box size) 10 boxes + 3 at 6/box, 15.5 sq ft/box | Preview 63 pcs, 162.75 sq ft, "box size will be saved"; saved ✅ |
+| New TA-103: 2 boxes + 1 at 5/box, 10 sq ft/box | Preview 11 pcs, 22 sq ft; created ✅ |
+| New TA-104 with boxes but no box size | Flagged: needs pieces per box and Sq. Ft. per box; not saved ✅ |
+| TA-101 tile page | 35 boxes + 3 pcs = 213 pcs = 550.25 sq ft; A 27 boxes + 1, B 8 boxes + 2 ✅ |
+| Display 1 box + 2 pcs in Godown A | "1 box + 2 pcs on display · 25 boxes + 5 pcs free for slips" ✅ |
+| Move 27 boxes out of A | Refused: "155 available (8 more on display), 162 needed" ✅ |
+| Slip LS-20261204-0005, 26 boxes from A | Shows "26 boxes / 156 pieces"; finalize refused: "only 155 pieces free there (8 pieces more on display)"; nothing deducted ✅ |
+
+New TEST data kept: tile TA-103, TA-101's box size and +63 pcs, 8 pcs on display in TEST Godown A, slip LS-20261204-0005 (waiting for admin).

@@ -333,7 +333,9 @@ export type Database = {
           image_path: string | null
           is_low_stock: boolean | null
           low_stock_threshold: number
+          pieces_per_box: number | null
           size_id: string
+          sqft_per_box: number | null
           sqft_per_piece: number | null
           stock_unit: Database["public"]["Enums"]["stock_unit"]
           tile_code: string
@@ -351,7 +353,9 @@ export type Database = {
           image_path?: string | null
           is_low_stock?: never
           low_stock_threshold?: number
+          pieces_per_box?: number | null
           size_id: string
+          sqft_per_box?: number | null
           sqft_per_piece?: number | null
           stock_unit?: Database["public"]["Enums"]["stock_unit"]
           tile_code: string
@@ -368,7 +372,9 @@ export type Database = {
           image_path?: string | null
           is_low_stock?: never
           low_stock_threshold?: number
+          pieces_per_box?: number | null
           size_id?: string
+          sqft_per_box?: number | null
           sqft_per_piece?: number | null
           stock_unit?: Database["public"]["Enums"]["stock_unit"]
           tile_code?: string
@@ -477,6 +483,7 @@ export type Database = {
       }
       stock: {
         Row: {
+          display_qty: number
           godown_id: string
           product_id: string
           qty: number
@@ -484,12 +491,14 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          display_qty?: number
           godown_id: string
           product_id: string
           qty?: number
           updated_at?: string
         }
         Update: {
+          display_qty?: number
           godown_id?: string
           product_id?: string
           qty?: number
@@ -746,6 +755,15 @@ export type Database = {
       reverse_slip: {
         Args: { p_reason: string; p_slip_id: string; p_version: number }
         Returns: Json
+      }
+      set_display_qty: {
+        Args: {
+          p_display_qty: number
+          p_godown_id: string
+          p_note?: string
+          p_product_id: string
+        }
+        Returns: number
       }
       submit_slip: {
         Args: { p_slip_id: string; p_version: number }

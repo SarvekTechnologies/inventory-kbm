@@ -63,8 +63,9 @@ export async function downloadTemplate(): Promise<void> {
   const sheet = workbook.addWorksheet("Products");
   const headers = Object.values(TEMPLATE_HEADERS);
   sheet.addRow(headers);
-  sheet.addRow(["Atom", "2x2", "AT101", 100, UNIT_LABEL.piece, "Main Godown", 20, "Floor", null]);
-  sheet.addRow(["Atom", "2x2", "AT102", 150, UNIT_LABEL.piece, "Main Godown", 20, "Floor", null]);
+  // Same order as TEMPLATE_HEADERS. Each tile has its own box size.
+  sheet.addRow(["Atom", "2x4", "AT101", 10, 3, UNIT_LABEL.piece, "Main Godown", 6, 15.5, 20, "Floor", null]);
+  sheet.addRow(["Atom", "2x2", "AT102", 25, 0, UNIT_LABEL.piece, "Main Godown", 4, 16, 20, "Floor", null]);
   sheet.getRow(1).font = { bold: true };
   sheet.columns.forEach((col) => (col.width = 18));
   sheet.views = [{ state: "frozen", ySplit: 1 }];
@@ -75,12 +76,15 @@ export async function downloadTemplate(): Promise<void> {
     ["Company", "Company name as in the app, e.g. Atom. Leave empty to use the company chosen on screen."],
     ["Size", "e.g. 2x2 or 12x18. Leave empty to use the size chosen on screen."],
     ["Tile code", "Required. Each tile code only once per company."],
-    ["Quantity", "Stock to add now. Leave empty or 0 to only add the product."],
+    ["Boxes", "Full boxes to add now. Total pieces = Boxes x Pieces per box + Loose pieces."],
+    ["Loose pieces", "Extra pieces not in a full box (or Sq. Ft. if the unit is Sq. Ft.). Leave both empty to only add the tile."],
     ["Unit", "Piece or Sq. Ft."],
     ["Godown", "Where the stock is kept. Leave empty to use the godown chosen on screen."],
+    ["Pieces per box", "Needed for a NEW tile. Tiles already saved always use their own saved box size."],
+    ["Sq ft per box", "Needed for a NEW tile: the area one box covers, as printed on the box, e.g. 15.5."],
     ["Low stock alert", "Optional. Warn when stock falls to this number."],
     ["Category", "Optional, e.g. Floor or Wall."],
-    ["Sq ft per piece", "Optional. Lets slips use the other unit, e.g. 4 for a 2x2 tile."],
+    ["Sq ft per piece", "Optional, older column. Worked out from the box size when left empty."],
     ["", "Only the first sheet is read. Delete the two example rows before uploading."],
   ].forEach((r) => help.addRow(r));
   help.getRow(1).font = { bold: true };

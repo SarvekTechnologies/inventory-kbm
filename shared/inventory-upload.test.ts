@@ -20,7 +20,11 @@ const ctx = (over: Partial<CheckContext> = {}): CheckContext => ({
   sizes: new Set(["2x2", "2x4"]),
   godowns: new Set(["main"]),
   categories: new Set(["floor"]),
-  existing: new Set(["atom|at100"]),
+  // AT100 is saved with 6 pieces per box (15.5 sq ft); AT200 has no box size yet.
+  existing: new Map([
+    ["atom|at100", { unit: "piece" as const, piecesPerBox: 6, sqftPerBox: 15.5, sqftPerPiece: 2.5833 }],
+    ["atom|at200", { unit: "piece" as const, piecesPerBox: null, sqftPerBox: null, sqftPerPiece: null }],
+  ]),
   createMissing: false,
   onExisting: "skip",
   ...over,
@@ -34,6 +38,9 @@ const row = (over: Partial<UploadRow> = {}): UploadRow => ({
   quantity: 100,
   unit: "piece",
   godown: "Main",
+  // New tiles must bring their own box size.
+  piecesPerBox: 4,
+  sqftPerBox: 16,
   ...over,
 });
 
@@ -101,7 +108,7 @@ describe("checkRows", () => {
     expect(checkRows([row({ unit: "sqft", quantity: 12.125 })], ctx())[0]?.status).toBe("new");
     expect(checkRows([row({ unit: "sqft", quantity: 1.2345 })], ctx())[0]?.status).toBe("error");
     expect(checkRows([row({ quantity: -1 })], ctx())[0]?.messages).toEqual(["Quantity can't be negative."]);
-    expect(checkRows([row({ quantity: Number.NaN })], ctx())[0]?.messages).toEqual(["Quantity must be a number."]);
+    expect(checkRows([row({ quantity: Number.NaN })], ctx())[0]?.messages).toEqual(["Loose quantity must be a number."]);
   });
 
   it("catches the same tile code twice in one upload (ignoring case and spaces)", () => {
@@ -131,6 +138,81 @@ describe("checkRows", () => {
     const payload = toImportPayload(checked);
     expect(payload.map((p) => p.row)).toEqual([1, 4]);
     expect(payload[1]).toMatchObject({ company: "Atom", size: "2x4", tile_code: "AT102", unit: "piece", quantity: 100, godown: "Main" });
+  });
+});
+
+describe("boxes", () => {
+  it("new tile: total = boxes x its own pieces per box + loose pieces, with its own sq ft", () => {
+    const [r] = checkRows([row({ boxes: 10, quantity: 3, piecesPerBox: 5, sqftPerBox: 10 })], ctx());
+    expect(r?.status).toBe("new");
+    expect(r?.calc).toEqual({ piecesPerBox: 5, sqftPerBox: 10, boxSizeFrom: "file", pieces: 53, sqft: 106 });
+  });
+
+  it("each tile keeps its own box size (no common conversion)", () => {
+    const rows = checkRows(
+      [
+        row({ row: 1, tileCode: "A", boxes: 2, quantity: 0, piecesPerBox: 6, sqftPerBox: 15.5 }),
+        row({ row: 2, tileCode: "B", boxes: 2, quantity: 0, piecesPerBox: 5, sqftPerBox: 10 }),
+        row({ row: 3, tileCode: "C", boxes: 2, quantity: 0, piecesPerBox: 4, sqftPerBox: 16 }),
+      ],
+      ctx(),
+    );
+    expect(rows.map((r) => [r.calc.pieces, r.calc.sqft])).toEqual([
+      [12, 31],
+      [10, 20],
+      [8, 32],
+    ]);
+  });
+
+  it("new tile must give pieces per box and sq ft per box", () => {
+    const [r] = checkRows([row({ piecesPerBox: null, sqftPerBox: null })], ctx());
+    expect(r?.messages).toEqual(["New tile: enter its pieces per box.", "New tile: enter its Sq. Ft. per box."]);
+  });
+
+  it("existing tile uses the saved box size, even if the row says otherwise", () => {
+    const [r] = checkRows([row({ tileCode: "AT100", boxes: 10, quantity: 3, piecesPerBox: 99, sqftPerBox: null })], ctx({ onExisting: "add_stock" }));
+    expect(r?.status).toBe("add-stock");
+    expect(r?.calc).toMatchObject({ piecesPerBox: 6, boxSizeFrom: "saved", pieces: 63, sqft: 162.75 });
+    expect(r?.messages).toContain("Uses the saved box size (6 per box), not 99 from this row.");
+  });
+
+  it("existing tile without a box size: boxes need one", () => {
+    const none = { piecesPerBox: null, sqftPerBox: null };
+    expect(checkRows([row({ tileCode: "AT200", boxes: 2, ...none })], ctx({ onExisting: "add_stock" }))[0]?.messages).toEqual([
+      "This tile has no pieces per box saved. Enter it in the row, or use loose pieces only.",
+    ]);
+    // loose pieces only is fine
+    expect(checkRows([row({ tileCode: "AT200", boxes: null, ...none })], ctx({ onExisting: "add_stock" }))[0]?.status).toBe("add-stock");
+    // a box size in the row is used and saved
+    const [r] = checkRows([row({ tileCode: "AT200", boxes: 2, quantity: 1, piecesPerBox: 8, sqftPerBox: 16 })], ctx({ onExisting: "add_stock" }));
+    expect(r?.calc).toMatchObject({ boxSizeFrom: "file", pieces: 17 });
+    expect(r?.messages).toContain("This box size will be saved on the tile.");
+  });
+
+  it("boxes alone count as stock to add", () => {
+    expect(checkRows([row({ tileCode: "AT100", boxes: 1, quantity: null })], ctx({ onExisting: "add_stock" }))[0]?.status).toBe("add-stock");
+  });
+
+  it("rejects half boxes and bad box sizes", () => {
+    expect(checkRows([row({ boxes: 1.5 })], ctx())[0]?.messages).toEqual(["Boxes must be a whole number."]);
+    expect(checkRows([row({ piecesPerBox: 2.5 })], ctx())[0]?.messages).toContain("Pieces per box must be a whole number from 1 to 10,000.");
+    expect(checkRows([row({ sqftPerBox: 0 })], ctx())[0]?.messages).toContain("Sq. Ft. per box must be more than 0 (at most 3 decimals).");
+  });
+
+  it("sends boxes and box size to the database", () => {
+    const payload = toImportPayload(checkRows([row({ boxes: 2, quantity: 1 })], ctx()));
+    expect(payload[0]).toMatchObject({ boxes: 2, quantity: 1, pieces_per_box: 4, sqft_per_box: 16 });
+  });
+
+  it("reads Boxes / Loose pieces / box size columns from a file", () => {
+    const parsed = rowsFromTable(
+      [
+        ["Tile code", "Boxes", "Loose pieces", "Pieces per box", "Sq ft per box"],
+        ["X1", 10, 3, 6, 15.5],
+      ],
+      { company: "Atom", size: "2x4", godown: "Main", unit: "piece" },
+    );
+    expect(parsed.rows[0]).toMatchObject({ tileCode: "X1", boxes: 10, quantity: 3, piecesPerBox: 6, sqftPerBox: 15.5 });
   });
 });
 

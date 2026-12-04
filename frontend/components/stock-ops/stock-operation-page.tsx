@@ -1,20 +1,20 @@
 "use client";
 
-import { ArrowLeftRight, PackagePlus, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeftRight, Eye, PackagePlus, SlidersHorizontal, X } from "lucide-react";
 import { useState } from "react";
 import { ProductFinder } from "@/frontend/components/products/product-finder";
-import { ACTION_LABEL, StockActionForm, type StockAction } from "@/frontend/components/products/stock-actions";
+import { ACTION_LABEL, showQty, StockActionForm, type StockAction } from "@/frontend/components/products/stock-actions";
 import { Button } from "@/frontend/components/ui/button";
 import { Card } from "@/frontend/components/ui/card";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { useProduct, useProductStock, type ProductRow } from "@/frontend/queries/inventory";
-import { formatQty } from "@/shared/catalog";
 
-const ICON = { receive: PackagePlus, adjust: SlidersHorizontal, transfer: ArrowLeftRight } as const;
+const ICON = { receive: PackagePlus, adjust: SlidersHorizontal, transfer: ArrowLeftRight, display: Eye } as const;
 const INTRO: Record<StockAction, string> = {
   receive: "Add new stock that arrived at a godown.",
   adjust: "Set the real count after checking a godown. The difference is saved with your reason.",
   transfer: "Move stock from one godown to another.",
+  display: "Set how many pieces of a godown's stock are kept on display. They stay counted, but can't be moved or put on a slip.",
 };
 
 /** Admin: find a tile, then receive / correct / move its stock. */
@@ -53,7 +53,7 @@ function Picked({ id, action, onChange }: { id: string; action: StockAction; onC
         <div>
           <p className="text-lg font-semibold">{p.tileCode}</p>
           <p className="text-sm text-muted">
-            {p.companyName} · {p.sizeLabel} · total {formatQty(p.totalQty, p.unit)}
+            {p.companyName} · {p.sizeLabel} · total {showQty(p.totalQty, p)}
           </p>
         </div>
         <Button variant="outline" onClick={onChange}>

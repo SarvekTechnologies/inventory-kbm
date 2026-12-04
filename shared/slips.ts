@@ -49,10 +49,19 @@ export interface SlipLineDraft {
   sizeLabel: string;
   stockUnit: StockUnit;
   sqftPerPiece: number | null;
+  /** This tile's own box size; when set (and counted in pieces) the line takes boxes + loose pieces. */
+  piecesPerBox?: number | null;
   godownId: string;
+  /** Whole boxes (boxed tiles only). */
+  boxesText?: string;
+  /** Loose pieces for boxed tiles; otherwise the whole quantity. */
   qtyText: string;
   unit: StockUnit;
 }
+
+/** Lines of boxed tiles counted in pieces are entered as boxes + loose pieces. */
+export const usesBoxes = (l: Pick<SlipLineDraft, "unit" | "stockUnit" | "piecesPerBox">) =>
+  l.unit === "piece" && l.stockUnit === "piece" && Boolean(l.piecesPerBox);
 
 export interface SlipLinePayload {
   product_id: string;
@@ -76,11 +85,18 @@ export function checkSlipLines(lines: SlipLineDraft[]): { errors: Map<string, st
   const seen = new Set<string>();
   if (lines.length > MAX_SLIP_LINES) errors.set("_form", `A slip can have at most ${MAX_SLIP_LINES} lines.`);
   for (const l of lines) {
+    const num = (t: string) => (/^\d+(\.\d+)?$/.test(t) ? Number(t) : Number.NaN);
     const text = l.qtyText.trim().replace(/,/g, "");
-    const qty = /^\d+(\.\d+)?$/.test(text) ? Number(text) : Number.NaN;
+    const boxed = usesBoxes(l);
+    const boxText = boxed ? (l.boxesText ?? "").trim().replace(/,/g, "") : "";
+    const boxes = boxText ? num(boxText) : 0;
+    const loose = text ? num(text) : boxed ? 0 : Number.NaN;
+    // Total pieces = boxes x this tile's pieces per box + loose pieces.
+    const qty = boxed ? boxes * (l.piecesPerBox ?? 0) + loose : loose;
     let error: string | null = null;
     if (!l.godownId) error = "Choose the godown.";
-    else if (!text) error = "Enter the quantity.";
+    else if (!text && !boxText) error = boxed ? "Enter boxes, loose pieces, or both." : "Enter the quantity.";
+    else if (boxed && !Number.isInteger(boxes)) error = "Boxes must be a whole number.";
     else if (Number.isNaN(qty)) error = "Enter a number, e.g. 25.";
     else if (qty <= 0) error = "Must be more than 0.";
     else if (l.unit === "piece" && !Number.isInteger(qty)) error = "Pieces must be a whole number.";
@@ -115,6 +131,8 @@ export interface Shortage {
   godown: string;
   unit: StockUnit;
   available: number;
+  /** Pieces kept on display in that godown (not available for slips). */
+  on_display?: number;
   needed: number;
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { showQty } from "@/frontend/components/products/stock-actions";
 import { Search } from "lucide-react";
 import { useState } from "react";
 import { ProductThumb } from "@/frontend/components/products/product-thumb";
@@ -11,7 +12,7 @@ import { useDebouncedValue } from "@/frontend/hooks/use-debounced-value";
 import { useProducts, type ProductRow } from "@/frontend/queries/inventory";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { productImageUrl } from "@/frontend/queries/product-photos";
-import { EMPTY_PRODUCT_FILTERS, formatQty } from "@/shared/catalog";
+import { EMPTY_PRODUCT_FILTERS } from "@/shared/catalog";
 
 /**
  * Find one tile: choose the company (optional), type part of the tile
@@ -77,7 +78,7 @@ export function ProductFinder({ onPick, autoFocus }: { onPick: (p: ProductRow) =
                     {p.companyName} · {p.sizeLabel}
                   </span>
                 </span>
-                <span className="shrink-0 text-sm font-medium tabular-nums">{formatQty(p.totalQty, p.unit)}</span>
+                <span className="shrink-0 text-sm font-medium tabular-nums">{showQty(p.totalQty, p)}</span>
               </button>
             </li>
           ))}

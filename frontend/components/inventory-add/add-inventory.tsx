@@ -14,7 +14,7 @@ import { useToast } from "@/frontend/components/ui/toast";
 import { useOnlineStatus } from "@/frontend/hooks/use-online-status";
 import { ApiClientError } from "@/frontend/lib/api-client";
 import { downloadTemplate, readTable } from "@/frontend/lib/read-sheet";
-import { fetchExistingKeys, saveRows, useInvalidateAfterAdd, type SaveResult } from "@/frontend/queries/inventory-add";
+import { fetchExisting, saveRows, useInvalidateAfterAdd, type SaveResult } from "@/frontend/queries/inventory-add";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { uploadProductPhoto } from "@/frontend/queries/product-photos";
 import {
@@ -104,7 +104,10 @@ export function AddInventory() {
         company: companyName,
         size: sizeLabel,
         tileCode: r.tileCode,
+        boxes: parseQuantity(r.boxes),
         quantity: parseQuantity(r.quantity),
+        piecesPerBox: parseQuantity(r.piecesPerBox),
+        sqftPerBox: parseQuantity(r.sqftPerBox),
         unit: r.unit,
         godown: godownName,
         lowStock,
@@ -129,7 +132,7 @@ export function AddInventory() {
     if (!rows) return;
     setChecking(true);
     try {
-      const existing = await fetchExistingKeys(rows, activeCompanies);
+      const existing = await fetchExisting(rows, activeCompanies);
       const all = (list: { name?: string; label?: string }[] | undefined) =>
         new Set((list ?? []).map((x) => normalizeText(x.name ?? x.label ?? "")));
       setChecked(
@@ -425,7 +428,7 @@ export function AddInventory() {
           <CardTitle>{mode === "type" ? "2. Type tile codes and quantities" : "2. Choose the file"}</CardTitle>
           {mode === "file" && (
             <CardDescription>
-              Excel (.xlsx) or CSV. The first row must be the column names, e.g. Tile code, Quantity, Unit.
+              Excel (.xlsx) or CSV. The first row must be the column names, e.g. Tile code, Boxes, Loose pieces, Pieces per box, Sq ft per box.
             </CardDescription>
           )}
         </CardHeader>

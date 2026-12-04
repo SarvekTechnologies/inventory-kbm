@@ -10,17 +10,34 @@ import { parsePastedLines, STOCK_UNITS, UNIT_LABEL, type StockUnit } from "@/sha
 export interface TypeRow {
   key: string;
   tileCode: string;
+  boxes: string;
   quantity: string;
+  /** Box size: needed for new tiles; saved tiles use their own. */
+  piecesPerBox: string;
+  sqftPerBox: string;
   unit: StockUnit;
   photo: File | null;
 }
 
-export const newTypeRow = (unit: StockUnit): TypeRow => ({ key: crypto.randomUUID(), tileCode: "", quantity: "", unit, photo: null });
+export const newTypeRow = (unit: StockUnit): TypeRow => ({
+  key: crypto.randomUUID(),
+  tileCode: "",
+  boxes: "",
+  quantity: "",
+  piecesPerBox: "",
+  sqftPerBox: "",
+  unit,
+  photo: null,
+});
 
-export const isBlankTypeRow = (r: TypeRow) => !r.tileCode.trim() && !r.quantity.trim() && !r.photo;
+export const isBlankTypeRow = (r: TypeRow) =>
+  !r.tileCode.trim() && !r.boxes.trim() && !r.quantity.trim() && !r.piecesPerBox.trim() && !r.sqftPerBox.trim() && !r.photo;
+
+const GRID = "sm:grid-cols-[2rem_minmax(0,1.5fr)_repeat(5,minmax(0,0.8fr))_auto_auto]";
 
 /**
- * One line per tile code: code, quantity, unit and an optional photo.
+ * One line per tile code: code, boxes, loose pieces, unit, box size (for
+ * new tiles) and an optional photo.
  * Pasting several lines (e.g. copied from Excel) into a tile-code box adds
  * one row per line.
  */
@@ -60,11 +77,18 @@ export function TypeInRows({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="hidden grid-cols-[2.5rem_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto_auto] gap-2 px-1 text-xs font-medium text-muted sm:grid">
+      <p className="text-sm text-muted">
+        Total = boxes × pieces per box + loose pieces. Tiles already saved use their own box size; for a new tile, enter its
+        pieces per box and Sq. Ft. per box.
+      </p>
+      <div className={`hidden gap-2 px-1 text-xs font-medium text-muted sm:grid ${GRID}`}>
         <span>#</span>
         <span>Tile code</span>
-        <span>Quantity</span>
+        <span>Boxes</span>
+        <span>Loose pieces</span>
         <span>Unit</span>
+        <span>Pcs per box</span>
+        <span>Sq ft per box</span>
         <span>Photo (optional)</span>
         <span className="sr-only">Remove</span>
       </div>
@@ -72,7 +96,7 @@ export function TypeInRows({
         {rows.map((r, i) => (
           <li
             key={r.key}
-            className="grid grid-cols-2 gap-2 rounded-card border border-border p-3 sm:grid-cols-[2.5rem_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto_auto] sm:items-center sm:border-0 sm:p-0"
+            className={`grid grid-cols-2 gap-2 rounded-card border border-border p-3 sm:items-center sm:border-0 sm:p-0 ${GRID}`}
           >
             <span className="col-span-2 text-sm font-semibold text-muted sm:col-span-1 sm:text-center">{i + 1}</span>
             <Input
@@ -87,8 +111,17 @@ export function TypeInRows({
               onPaste={(e) => onPaste(r.key, e)}
             />
             <Input
-              aria-label={`Quantity, row ${i + 1}`}
-              placeholder="Quantity"
+              aria-label={`Boxes, row ${i + 1}`}
+              placeholder="Boxes"
+              inputMode="numeric"
+              value={r.boxes}
+              disabled={disabled}
+              className="h-11 text-base"
+              onChange={(e) => update(r.key, { boxes: e.target.value })}
+            />
+            <Input
+              aria-label={`Loose pieces, row ${i + 1}`}
+              placeholder="Loose"
               inputMode="decimal"
               value={r.quantity}
               disabled={disabled}
@@ -108,6 +141,24 @@ export function TypeInRows({
                 </option>
               ))}
             </Select>
+            <Input
+              aria-label={`Pieces per box, row ${i + 1}`}
+              placeholder="Pcs/box"
+              inputMode="numeric"
+              value={r.piecesPerBox}
+              disabled={disabled}
+              className="h-11 text-base"
+              onChange={(e) => update(r.key, { piecesPerBox: e.target.value })}
+            />
+            <Input
+              aria-label={`Sq ft per box, row ${i + 1}`}
+              placeholder="Sq ft/box"
+              inputMode="decimal"
+              value={r.sqftPerBox}
+              disabled={disabled}
+              className="h-11 text-base"
+              onChange={(e) => update(r.key, { sqftPerBox: e.target.value })}
+            />
             <div className="flex min-w-0 items-center gap-1">
               <input
                 ref={(el) => {

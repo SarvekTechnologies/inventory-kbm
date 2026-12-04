@@ -1,5 +1,6 @@
 "use client";
 
+import { showQty } from "@/frontend/components/products/stock-actions";
 import { AlertTriangle, CheckCircle2, ClipboardList, Package, PackagePlus, Plus } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -10,7 +11,7 @@ import { cn } from "@/frontend/lib/cn";
 import { useCompanySummary, useDashboardCounts } from "@/frontend/queries/dashboard";
 import { useProducts } from "@/frontend/queries/inventory";
 import { useSlipList } from "@/frontend/queries/slips";
-import { EMPTY_PRODUCT_FILTERS, formatNumber, formatQty } from "@/shared/catalog";
+import { EMPTY_PRODUCT_FILTERS, formatNumber } from "@/shared/catalog";
 
 /** Admin home: what needs attention today, in plain numbers. */
 export function AdminDashboard() {
@@ -153,7 +154,7 @@ function LowStock() {
                     </span>
                   </span>
                   <span className="text-right text-sm tabular-nums">
-                    <span className="font-semibold text-warning">{formatQty(p.totalQty, p.unit)}</span>
+                    <span className="font-semibold text-warning">{showQty(p.totalQty, p)}</span>
                     <span className="block text-muted">alert at {formatNumber(p.lowStockThreshold)}</span>
                   </span>
                 </Link>

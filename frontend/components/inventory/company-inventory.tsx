@@ -1,5 +1,7 @@
 "use client";
 
+import { showQty } from "@/frontend/components/products/stock-actions";
+import { describeBoxSize, sqftForPieces } from "@/shared/boxes";
 import { AlertTriangle, ArrowLeft, Building2, ChevronDown, Pencil, RefreshCw, Search, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -272,7 +274,8 @@ function ProductItem({ product: p, area, showCompany, open, onToggle }: { produc
             </p>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
-            <span className="text-base font-semibold tabular-nums">{formatQty(p.totalQty, p.unit)}</span>
+            <span className="text-base font-semibold tabular-nums">{showQty(p.totalQty, p)}</span>
+            {p.unit === "piece" && p.piecesPerBox ? <span className="text-xs text-muted tabular-nums">{formatQty(p.totalQty, "piece")}</span> : null}
             {p.isLowStock && (
               <Badge tone="warning">
                 <AlertTriangle className="size-3" aria-hidden /> Low stock
@@ -303,16 +306,25 @@ function ProductDetails({ product: p, area }: { product: ProductRow; area: Props
       ) : (
         <ul className="flex flex-col divide-y divide-border rounded-control border border-border bg-surface">
           {withStock.map((s) => (
-            <li key={s.godownId} className="flex items-center justify-between gap-3 px-3 py-2.5">
+            <li key={s.godownId} className="flex flex-wrap items-center justify-between gap-x-3 px-3 py-2.5">
               <span>{s.godownName}</span>
-              <span className="font-semibold tabular-nums">{formatQty(s.qty, p.unit)}</span>
+              <span className="font-semibold tabular-nums">{showQty(s.qty, p)}</span>
+              {s.displayQty > 0 && (
+                <span className="w-full text-sm text-muted">
+                  {showQty(s.displayQty, p)} on display · {showQty(s.qty - s.displayQty, p)} free for slips
+                </span>
+              )}
             </li>
           ))}
         </ul>
       )}
       <p className="text-sm text-muted">
-        Low-stock alert at {formatQty(p.lowStockThreshold, p.unit)}
-        {p.unit === "sqft" && p.sqftPerPiece ? ` · ${p.sqftPerPiece} Sq. Ft. per piece` : ""}
+        {describeBoxSize(p.piecesPerBox, p.sqftPerBox) ?? (p.unit === "sqft" && p.sqftPerPiece ? `${p.sqftPerPiece} Sq. Ft. per piece` : "Box size not set")}
+        {(() => {
+          const sq = p.unit === "piece" ? sqftForPieces(p.totalQty, p) : null;
+          return sq !== null ? ` · total ${formatQty(sq, "sqft")}` : "";
+        })()}
+        {` · Low-stock alert at ${formatQty(p.lowStockThreshold, p.unit)}`}
       </p>
       <div className="flex flex-wrap gap-2">
         {area === "admin" ? (

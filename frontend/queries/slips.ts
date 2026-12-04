@@ -117,6 +117,7 @@ export interface SlipLine {
   sizeLabel: string;
   stockUnit: StockUnit;
   sqftPerPiece: number | null;
+  piecesPerBox: number | null;
   godownId: string;
   godownName: string;
   qty: number;
@@ -152,7 +153,7 @@ export async function fetchSlip(id: string): Promise<SlipDetail | null> {
   const items = unwrap(
     await supabase
       .from("loading_slip_items")
-      .select("id, line_no, product_id, godown_id, qty, unit, products(tile_code, stock_unit, sqft_per_piece, companies(name), sizes(label)), godowns(name)")
+      .select("id, line_no, product_id, godown_id, qty, unit, products(tile_code, stock_unit, sqft_per_piece, pieces_per_box, companies(name), sizes(label)), godowns(name)")
       .eq("slip_id", id)
       .order("line_no"),
   ) as unknown as {
@@ -162,7 +163,7 @@ export async function fetchSlip(id: string): Promise<SlipDetail | null> {
     godown_id: string;
     qty: number;
     unit: StockUnit;
-    products: { tile_code: string; stock_unit: StockUnit; sqft_per_piece: number | null; companies: { name: string } | null; sizes: { label: string } | null } | null;
+    products: { tile_code: string; stock_unit: StockUnit; sqft_per_piece: number | null; pieces_per_box: number | null; companies: { name: string } | null; sizes: { label: string } | null } | null;
     godowns: { name: string } | null;
   }[];
   const names = await fetchNames([s.created_by, s.finalized_by]).catch(() => new Map<string, string>());
@@ -196,6 +197,7 @@ export async function fetchSlip(id: string): Promise<SlipDetail | null> {
       sizeLabel: i.products?.sizes?.label ?? "",
       stockUnit: i.products?.stock_unit ?? i.unit,
       sqftPerPiece: i.products?.sqft_per_piece === null || i.products?.sqft_per_piece === undefined ? null : Number(i.products.sqft_per_piece),
+      piecesPerBox: i.products?.pieces_per_box ?? null,
       godownId: i.godown_id,
       godownName: i.godowns?.name ?? "",
       qty: Number(i.qty),
