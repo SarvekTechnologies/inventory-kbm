@@ -68,7 +68,7 @@ export function AddInventory() {
     onExisting: "skip",
     createMissing: false,
   });
-  const [typeRows, setTypeRows] = useState<TypeRow[]>(() => Array.from({ length: START_ROWS }, () => newTypeRow("piece")));
+  const [typeRows, setTypeRows] = useState<TypeRow[]>(() => Array.from({ length: START_ROWS }, () => newTypeRow()));
   const [file, setFile] = useState<{ name: string; table: unknown[][] } | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [checked, setChecked] = useState<CheckedRow[]>([]);
@@ -108,7 +108,7 @@ export function AddInventory() {
         quantity: parseQuantity(r.quantity),
         piecesPerBox: parseQuantity(r.piecesPerBox),
         sqftPerBox: parseQuantity(r.sqftPerBox),
-        unit: r.unit,
+        unit: settings.unit,
         godown: godownName,
         lowStock,
       }));
@@ -213,7 +213,7 @@ export function AddInventory() {
     setPhotoFailures([]);
     setFile(null);
     setProblems([]);
-    setTypeRows(Array.from({ length: START_ROWS }, () => newTypeRow(settings.unit)));
+    setTypeRows(Array.from({ length: START_ROWS }, () => newTypeRow()));
   }
 
   if (loadError) {
@@ -389,12 +389,9 @@ export function AddInventory() {
           </Field>
           <ChoiceButtons<StockUnit>
             name="unit"
-            label="Unit"
+            label={mode === "type" ? "Unit (for every row)" : "Unit"}
             value={settings.unit}
-            onChange={(unit) => {
-              set({ unit });
-              setTypeRows((rows) => rows.map((r) => (isBlankTypeRow(r) ? { ...r, unit } : r)));
-            }}
+            onChange={(unit) => set({ unit })}
             options={[
               { value: "piece", label: UNIT_LABEL.piece },
               { value: "sqft", label: UNIT_LABEL.sqft },
@@ -434,7 +431,7 @@ export function AddInventory() {
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           {mode === "type" ? (
-            <TypeInRows rows={typeRows} onChange={setTypeRows} defaultUnit={settings.unit} />
+            <TypeInRows rows={typeRows} onChange={setTypeRows} unit={settings.unit} />
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-2">

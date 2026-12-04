@@ -4,8 +4,7 @@ import { ImagePlus, Plus, Trash2, X } from "lucide-react";
 import { useRef } from "react";
 import { Button } from "@/frontend/components/ui/button";
 import { Input } from "@/frontend/components/ui/input";
-import { Select } from "@/frontend/components/ui/select";
-import { parsePastedLines, STOCK_UNITS, UNIT_LABEL, type StockUnit } from "@/shared/inventory-upload";
+import { parsePastedLines, type StockUnit } from "@/shared/inventory-upload";
 
 export interface TypeRow {
   key: string;
@@ -15,49 +14,49 @@ export interface TypeRow {
   /** Box size: needed for new tiles; saved tiles use their own. */
   piecesPerBox: string;
   sqftPerBox: string;
-  unit: StockUnit;
   photo: File | null;
 }
 
-export const newTypeRow = (unit: StockUnit): TypeRow => ({
+export const newTypeRow = (): TypeRow => ({
   key: crypto.randomUUID(),
   tileCode: "",
   boxes: "",
   quantity: "",
   piecesPerBox: "",
   sqftPerBox: "",
-  unit,
   photo: null,
 });
 
 export const isBlankTypeRow = (r: TypeRow) =>
   !r.tileCode.trim() && !r.boxes.trim() && !r.quantity.trim() && !r.piecesPerBox.trim() && !r.sqftPerBox.trim() && !r.photo;
 
-const GRID = "sm:grid-cols-[2rem_minmax(0,1.5fr)_repeat(5,minmax(0,0.8fr))_auto_auto]";
+const GRID = "sm:grid-cols-[2rem_minmax(0,1.5fr)_repeat(4,minmax(0,0.8fr))_auto_auto]";
 
 /**
- * One line per tile code: code, boxes, loose pieces, unit, box size (for
- * new tiles) and an optional photo.
+ * One line per tile code: code, boxes, loose quantity, box size (for new
+ * tiles) and an optional photo. The unit is chosen once for all rows.
  * Pasting several lines (e.g. copied from Excel) into a tile-code box adds
  * one row per line.
  */
 export function TypeInRows({
   rows,
   onChange,
-  defaultUnit,
+  unit,
   disabled,
 }: {
   rows: TypeRow[];
   onChange: (rows: TypeRow[]) => void;
-  defaultUnit: StockUnit;
+  /** The one unit chosen in "Choose for all rows"; every row uses it. */
+  unit: StockUnit;
   disabled?: boolean;
 }) {
   const fileInputs = useRef(new Map<string, HTMLInputElement>());
+  const looseLabel = unit === "sqft" ? "Loose Sq. Ft." : "Loose pieces";
 
   const update = (key: string, patch: Partial<TypeRow>) => onChange(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const remove = (key: string) => {
     const left = rows.filter((r) => r.key !== key);
-    onChange(left.length ? left : [newTypeRow(defaultUnit)]);
+    onChange(left.length ? left : [newTypeRow()]);
   };
 
   function onPaste(key: string, event: React.ClipboardEvent<HTMLInputElement>) {
@@ -65,14 +64,14 @@ export function TypeInRows({
     if (!/\r?\n/.test(text.trim())) return; // single value: normal paste
     event.preventDefault();
     const pasted = parsePastedLines(text).map((p) => ({
-      ...newTypeRow(defaultUnit),
+      ...newTypeRow(),
       tileCode: p.tileCode,
       quantity: p.quantity === null || Number.isNaN(p.quantity) ? "" : String(p.quantity),
     }));
     const index = rows.findIndex((r) => r.key === key);
     const before = rows.slice(0, index);
     const after = rows.slice(index + 1).filter((r) => !isBlankTypeRow(r));
-    onChange([...before, ...pasted, ...after, newTypeRow(defaultUnit)]);
+    onChange([...before, ...pasted, ...after, newTypeRow()]);
   }
 
   return (
@@ -85,8 +84,7 @@ export function TypeInRows({
         <span>#</span>
         <span>Tile code</span>
         <span>Boxes</span>
-        <span>Loose pieces</span>
-        <span>Unit</span>
+        <span>{looseLabel}</span>
         <span>Pcs per box</span>
         <span>Sq ft per box</span>
         <span>Photo (optional)</span>
@@ -120,27 +118,14 @@ export function TypeInRows({
               onChange={(e) => update(r.key, { boxes: e.target.value })}
             />
             <Input
-              aria-label={`Loose pieces, row ${i + 1}`}
-              placeholder="Loose"
+              aria-label={`${looseLabel}, row ${i + 1}`}
+              placeholder={unit === "sqft" ? "Sq. Ft." : "Loose"}
               inputMode="decimal"
               value={r.quantity}
               disabled={disabled}
               className="h-11 text-base"
               onChange={(e) => update(r.key, { quantity: e.target.value })}
             />
-            <Select
-              aria-label={`Unit, row ${i + 1}`}
-              value={r.unit}
-              disabled={disabled}
-              className="h-11 text-base"
-              onChange={(e) => update(r.key, { unit: e.target.value as StockUnit })}
-            >
-              {STOCK_UNITS.map((u) => (
-                <option key={u} value={u}>
-                  {UNIT_LABEL[u]}
-                </option>
-              ))}
-            </Select>
             <Input
               aria-label={`Pieces per box, row ${i + 1}`}
               placeholder="Pcs/box"
@@ -218,7 +203,7 @@ export function TypeInRows({
         ))}
       </ol>
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="button" variant="outline" size="lg" disabled={disabled} onClick={() => onChange([...rows, newTypeRow(defaultUnit)])}>
+        <Button type="button" variant="outline" size="lg" disabled={disabled} onClick={() => onChange([...rows, newTypeRow()])}>
           <Plus className="size-4" aria-hidden /> Add row
         </Button>
         <p className="text-sm text-muted">Tip: copy many tile codes (and quantities) from Excel and paste them into a tile code box.</p>
