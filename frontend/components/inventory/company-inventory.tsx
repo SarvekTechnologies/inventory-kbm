@@ -1,7 +1,7 @@
 "use client";
 
 import { showQty } from "@/frontend/components/products/stock-actions";
-import { describeBoxSize, sqftForPieces } from "@/shared/boxes";
+import { describeBoxSize, effectiveBoxSize, sqftForPieces } from "@/shared/boxes";
 import { AlertTriangle, ArrowLeft, Building2, ChevronDown, Pencil, RefreshCw, Search, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -319,9 +319,9 @@ function ProductDetails({ product: p, area }: { product: ProductRow; area: Props
         </ul>
       )}
       <p className="text-sm text-muted">
-        {describeBoxSize(p.piecesPerBox, p.sqftPerBox) ?? (p.unit === "sqft" && p.sqftPerPiece ? `${p.sqftPerPiece} Sq. Ft. per piece` : "Box size not set")}
+        {describeBoxSize(p.piecesPerBox, effectiveBoxSize(p, p.sizeLabel).sqftPerBox) ?? (p.unit === "sqft" && p.sqftPerPiece ? `${p.sqftPerPiece} Sq. Ft. per piece` : "Box size not set")}
         {(() => {
-          const sq = p.unit === "piece" ? sqftForPieces(p.totalQty, p) : null;
+          const sq = p.unit === "piece" ? sqftForPieces(p.totalQty, effectiveBoxSize(p, p.sizeLabel)) : null;
           return sq !== null ? ` · total ${formatQty(sq, "sqft")}` : "";
         })()}
         {` · Low-stock alert at ${formatQty(p.lowStockThreshold, p.unit)}`}

@@ -87,6 +87,18 @@ export function PreviewTable({ rows }: { rows: CheckedRow[] }) {
                     {describeBoxSize(r.calc.piecesPerBox, r.calc.sqftPerBox) ?? <span className="text-muted">Not set</span>}
                     {r.calc.boxSizeFrom === "saved" && <span className="block text-muted">saved on tile</span>}
                     {r.calc.boxSizeFrom === "file" && <span className="block text-muted">from this row</span>}
+                    {r.calc.sqftFrom === "size" && r.calc.piecesPerBox && <span className="block text-muted">sq ft from size {r.size}</span>}
+                    {r.calc.differs !== null && <span className="block text-warning">row says {r.calc.differs} per box</span>}
+                    {r.calc.productId && (
+                      <a
+                        href={`/admin/products/${r.calc.productId}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-0.5 block font-medium text-primary underline"
+                      >
+                        Edit conversion
+                      </a>
+                    )}
                   </td>
                   <td className="tabular px-3 py-2 text-right font-semibold">{r.unit === "sqft" ? "—" : num(r.calc.pieces)}</td>
                   <td className="tabular px-3 py-2 text-right">{num(r.calc.sqft)}</td>

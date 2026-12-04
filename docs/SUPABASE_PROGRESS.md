@@ -190,3 +190,16 @@ Asked for: upload by boxes + loose pieces using each tile's own box size, sq. ft
 | Slip LS-20261204-0005, 26 boxes from A | Shows "26 boxes / 156 pieces"; finalize refused: "only 155 pieces free there (8 pieces more on display)"; nothing deducted ✅ |
 
 New TEST data kept: tile TA-103, TA-101's box size and +63 pcs, 8 pcs on display in TEST Godown A, slip LS-20261204-0005 (waiting for admin).
+
+## One unit conversion per tile (2026-12-04)
+
+No database change; existing stock is untouched (it is stored in pieces).
+
+- **Tile page → "Unit conversion" card**: `1 box = N pieces` and `1 box = X Sq. Ft.`. If the Sq. Ft. is left empty, it is worked out from the tile size (2x4 ft = 8 sq ft a piece, inches ÷ 144, mm ÷ 92903.04), and a "Use the size" link appears when a typed value differs. Saving also keeps `sqft_per_piece` in step. The box fields were moved out of Details.
+- **Upload**: only Boxes and Loose pieces are needed. Each saved tile uses its own conversion. A row's "Pieces per box" is used only for a tile that has none yet, and is then saved on it. A different value is flagged ("row says N per box") with an "Edit conversion" link; the saved conversion is still used.
+- **Sq. Ft. everywhere** (tile page, company list, export, stock forms) uses the saved box area, otherwise the tile size, otherwise the older per-piece value (`effectiveBoxSize`).
+- **Checks**: 107 unit tests and 137 DB tests pass; `next build` is OK.
+- **Browser run as admin**:
+  - TA-102 was set to 1 box = 4 pcs (32 sq ft from the 2x4 size). It now shows 5 boxes + 3 pcs, with 23 pieces unchanged.
+  - Upload preview: TA-101 2 boxes + 1 = 13 pcs / 33.583 sq ft; TA-102 3 + 2 = 14 / 112; TA-103's row "8 per box" was flagged and the saved 5 was used.
+  - The upload was not saved.

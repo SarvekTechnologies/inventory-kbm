@@ -10,7 +10,7 @@ import { useToast } from "@/frontend/components/ui/toast";
 import type { GodownStock, ProductRow } from "@/frontend/queries/inventory";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { useAdjustStock, useReceiveStock, useSetDisplay, useTransferStock } from "@/frontend/queries/stock";
-import { formatBoxes } from "@/shared/boxes";
+import { effectiveBoxSize, formatBoxes } from "@/shared/boxes";
 import { formatQty, UNIT_LABEL, type StockUnit } from "@/shared/catalog";
 import { parseQuantity } from "@/shared/inventory-upload";
 
@@ -184,7 +184,7 @@ export function StockActionForm({
           label={label}
           value={boxQty}
           onChange={setBoxQty}
-          size={{ piecesPerBox: ppb, sqftPerBox: product.sqftPerBox, sqftPerPiece: product.sqftPerPiece }}
+          size={{ ...effectiveBoxSize(product, product.sizeLabel), piecesPerBox: ppb }}
           hint={hint}
         />
       ) : (

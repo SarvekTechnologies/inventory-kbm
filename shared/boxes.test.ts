@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeBoxSize, formatBoxes, splitBoxes, sqftForPieces, sqftPerPieceFromBox, totalPieces } from "./boxes";
+import { describeBoxSize, effectiveBoxSize, sqftPerBoxFromSize, sqftPerPieceFromSize, formatBoxes, splitBoxes, sqftForPieces, sqftPerPieceFromBox, totalPieces } from "./boxes";
 
 describe("boxes", () => {
   it("total pieces = boxes x pieces per box + loose", () => {
@@ -28,5 +28,24 @@ describe("boxes", () => {
     expect(describeBoxSize(1, null)).toBe("1 box = 1 pc");
     expect(describeBoxSize(null, 10)).toBeNull();
     expect(sqftPerPieceFromBox(6, 15.5)).toBe(2.5833);
+  });
+});
+
+describe("sq ft from the tile size", () => {
+  it("reads feet, inches and millimetres", () => {
+    expect(sqftPerPieceFromSize("2x4")).toBe(8);
+    expect(sqftPerPieceFromSize("2 X 2")).toBe(4);
+    expect(sqftPerPieceFromSize("12x18")).toBe(1.5);
+    expect(sqftPerPieceFromSize("600x1200")).toBe(7.75);
+    expect(sqftPerPieceFromSize("Large")).toBeNull();
+  });
+  it("box area = pieces per box x piece area", () => {
+    expect(sqftPerBoxFromSize(6, "12x18")).toBe(9);
+    expect(sqftPerBoxFromSize(null, "12x18")).toBeNull();
+  });
+  it("a saved box area wins; otherwise the size fills it in", () => {
+    expect(effectiveBoxSize({ piecesPerBox: 6, sqftPerBox: 15.5, sqftPerPiece: null }, "2x4")).toMatchObject({ sqftPerBox: 15.5, sqftFrom: "saved" });
+    expect(effectiveBoxSize({ piecesPerBox: 6, sqftPerBox: null, sqftPerPiece: null }, "12x18")).toMatchObject({ sqftPerBox: 9, sqftFrom: "size" });
+    expect(effectiveBoxSize({ piecesPerBox: null, sqftPerBox: null, sqftPerPiece: null }, "2x2")).toMatchObject({ sqftPerPiece: 4, sqftFrom: "size" });
   });
 });

@@ -53,3 +53,42 @@ export function describeBoxSize(piecesPerBox: number | null, sqftPerBox: number 
 export function sqftPerPieceFromBox(piecesPerBox: number | null, sqftPerBox: number | null): number | null {
   return piecesPerBox && sqftPerBox ? Math.round((sqftPerBox / piecesPerBox) * 10000) / 10000 : null;
 }
+
+/**
+ * Area of one piece worked out from the tile's size label, so Sq. Ft. stays
+ * linked to the size: "2x4" → 8 (feet), "12x18" → 1.5 (inches),
+ * "600x1200" → 7.75 (mm). Small numbers are read as feet, up to 100 as
+ * inches, larger as millimetres. Null when the label isn't two numbers.
+ */
+export function sqftPerPieceFromSize(label: string | null | undefined): number | null {
+  const m = (label ?? "").trim().toLowerCase().match(/^(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/);
+  if (!m) return null;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  if (!(a > 0 && b > 0)) return null;
+  const big = Math.max(a, b);
+  const sqft = big <= 8 ? a * b : big <= 100 ? (a * b) / 144 : (a * b) / 92903.04;
+  return Math.round(sqft * 10000) / 10000;
+}
+
+/** Sq. Ft. of one box from the size: pieces per box × area of one piece. */
+export function sqftPerBoxFromSize(piecesPerBox: number | null, sizeLabel: string | null | undefined): number | null {
+  const piece = sqftPerPieceFromSize(sizeLabel);
+  return piecesPerBox && piece ? Math.round(piecesPerBox * piece * 1000) / 1000 : null;
+}
+
+/**
+ * The tile's conversion with Sq. Ft. filled in from its size when no box
+ * area is saved. `sqftFrom` says where the Sq. Ft. figure came from.
+ */
+export function effectiveBoxSize(
+  size: BoxSize,
+  sizeLabel: string | null | undefined,
+): BoxSize & { sqftFrom: "saved" | "size" | "piece" | null } {
+  if (size.sqftPerBox) return { ...size, sqftFrom: "saved" };
+  const fromSize = sqftPerBoxFromSize(size.piecesPerBox, sizeLabel);
+  if (fromSize) return { ...size, sqftPerBox: fromSize, sqftFrom: "size" };
+  if (size.sqftPerPiece) return { ...size, sqftFrom: "piece" };
+  const piece = sqftPerPieceFromSize(sizeLabel);
+  return piece ? { ...size, sqftPerPiece: piece, sqftFrom: "size" } : { ...size, sqftFrom: null };
+}

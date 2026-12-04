@@ -428,7 +428,7 @@ export function AddInventory() {
           <CardTitle>{mode === "type" ? "2. Type tile codes and quantities" : "2. Choose the file"}</CardTitle>
           {mode === "file" && (
             <CardDescription>
-              Excel (.xlsx) or CSV. The first row must be the column names, e.g. Tile code, Boxes, Loose pieces, Pieces per box, Sq ft per box.
+              Excel (.xlsx) or CSV. The first row must be the column names, e.g. Tile code, Boxes, Loose pieces. Each tile&apos;s saved conversion is used automatically.
             </CardDescription>
           )}
         </CardHeader>

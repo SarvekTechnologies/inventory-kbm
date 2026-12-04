@@ -1,7 +1,7 @@
 "use client";
 
 import { fetchProductPage } from "@/frontend/queries/inventory";
-import { splitBoxes, sqftForPieces } from "@/shared/boxes";
+import { effectiveBoxSize, splitBoxes, sqftForPieces } from "@/shared/boxes";
 import { EMPTY_PRODUCT_FILTERS, UNIT_LABEL, type ProductFilters } from "@/shared/catalog";
 
 /** Upper bound for one export; larger catalogues should filter by company. */
@@ -47,7 +47,7 @@ export async function exportInventory(filters: Partial<ProductFilters> = {}, onP
         spb: p.sqftPerBox ?? "",
         boxes: split ? split.boxes : "",
         loose: split ? split.loose : "",
-        sqft: p.unit === "sqft" ? p.totalQty : (sqftForPieces(p.totalQty, p) ?? ""),
+        sqft: p.unit === "sqft" ? p.totalQty : (sqftForPieces(p.totalQty, effectiveBoxSize(p, p.sizeLabel)) ?? ""),
         company: p.companyName,
         code: p.tileCode,
         size: p.sizeLabel,

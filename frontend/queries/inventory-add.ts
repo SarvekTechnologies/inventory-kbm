@@ -41,12 +41,13 @@ export async function fetchExisting(
       const found = unwrap(
         await supabase
           .from("products")
-          .select("tile_code_norm, stock_unit, pieces_per_box, sqft_per_box, sqft_per_piece")
+          .select("id, tile_code_norm, stock_unit, pieces_per_box, sqft_per_box, sqft_per_piece")
           .eq("company_id", companyId)
           .in("tile_code_norm", part),
       );
       for (const p of found)
         existing.set(productKey(nameById.get(companyId) ?? "", p.tile_code_norm ?? ""), {
+          id: p.id,
           unit: p.stock_unit,
           piecesPerBox: p.pieces_per_box,
           sqftPerBox: p.sqft_per_box === null ? null : Number(p.sqft_per_box),

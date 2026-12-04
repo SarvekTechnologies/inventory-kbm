@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { ChoiceButtons } from "@/frontend/components/inventory-add/choice-buttons";
 import { ProductThumb } from "@/frontend/components/products/product-thumb";
+import { UnitConversionCard } from "@/frontend/components/products/unit-conversion";
 import { ACTION_LABEL, showQty, StockActionForm, type StockAction } from "@/frontend/components/products/stock-actions";
 import { Badge } from "@/frontend/components/ui/badge";
 import { Button } from "@/frontend/components/ui/button";
@@ -21,7 +22,7 @@ import { inventoryKeys, useProduct, useProductStock, type ProductRow } from "@/f
 import { useMasterList } from "@/frontend/queries/master-data";
 import { productImageUrl, uploadProductPhoto } from "@/frontend/queries/product-photos";
 import { MOVEMENT_LABEL, useDeleteProduct, useProductMovements, useUpdateProduct } from "@/frontend/queries/stock";
-import { describeBoxSize, sqftForPieces, sqftPerPieceFromBox } from "@/shared/boxes";
+import { describeBoxSize, effectiveBoxSize, sqftForPieces } from "@/shared/boxes";
 import { formatNumber, formatQty, UNIT_LABEL, type StockUnit } from "@/shared/catalog";
 import { parseQuantity } from "@/shared/inventory-upload";
 
@@ -70,12 +71,12 @@ function ProductView({ product: p }: { product: ProductRow }) {
                 <p className="text-muted">
                   {p.piecesPerBox ? `${formatQty(p.totalQty, "piece")}` : ""}
                   {(() => {
-                    const sq = sqftForPieces(p.totalQty, p);
+                    const sq = sqftForPieces(p.totalQty, effectiveBoxSize(p, p.sizeLabel));
                     return sq !== null ? `${p.piecesPerBox ? " · " : ""}${formatQty(sq, "sqft")}` : "";
                   })()}
                 </p>
               )}
-              <p className="text-sm text-muted">{describeBoxSize(p.piecesPerBox, p.sqftPerBox) ?? "Box size not set (see Details)."}</p>
+              <p className="text-sm text-muted">{describeBoxSize(p.piecesPerBox, effectiveBoxSize(p, p.sizeLabel).sqftPerBox) ?? "No box conversion yet (see Unit conversion)."}</p>
             </div>
             {stock.isPending ? (
               <Skeleton className="h-16" />
@@ -115,7 +116,10 @@ function ProductView({ product: p }: { product: ProductRow }) {
           </CardContent>
         </Card>
 
-        <DetailsCard product={p} />
+        <div className="flex flex-col gap-5">
+          <UnitConversionCard key={`${p.piecesPerBox}-${p.sqftPerBox}`} product={p} />
+          <DetailsCard product={p} />
+        </div>
       </div>
 
       <History productId={p.id} />
@@ -140,8 +144,6 @@ function DetailsCard({ product: p }: { product: ProductRow }) {
   const [categoryId, setCategoryId] = useState(p.categoryId ?? "");
   const [unit, setUnit] = useState<StockUnit>(p.unit);
   const [spp, setSpp] = useState(p.sqftPerPiece === null ? "" : String(p.sqftPerPiece));
-  const [ppb, setPpb] = useState(p.piecesPerBox === null ? "" : String(p.piecesPerBox));
-  const [spb, setSpb] = useState(p.sqftPerBox === null ? "" : String(p.sqftPerBox));
   const [threshold, setThreshold] = useState(String(p.lowStockThreshold));
   const [active, setActive] = useState(p.active);
   const [error, setError] = useState<string | null>(null);
@@ -154,12 +156,7 @@ function DetailsCard({ product: p }: { product: ProductRow }) {
     if (low === null || Number.isNaN(low) || low < 0) return setError("Low-stock alert must be 0 or more.");
     const sppNum = spp.trim() ? parseQuantity(spp) : null;
     if (sppNum !== null && (Number.isNaN(sppNum) || sppNum <= 0)) return setError("Sq. Ft. per piece must be more than 0.");
-    const ppbNum = ppb.trim() ? parseQuantity(ppb) : null;
-    if (ppbNum !== null && (Number.isNaN(ppbNum) || !Number.isInteger(ppbNum) || ppbNum < 1 || ppbNum > 10000))
-      return setError("Pieces per box must be a whole number from 1 to 10,000.");
-    const spbNum = spb.trim() ? parseQuantity(spb) : null;
-    if (spbNum !== null && (Number.isNaN(spbNum) || spbNum <= 0)) return setError("Sq. Ft. per box must be more than 0.");
-    if (spbNum !== null && ppbNum === null) return setError("Enter pieces per box together with Sq. Ft. per box.");
+
     try {
       await update.mutateAsync({
         id: p.id,
@@ -169,10 +166,8 @@ function DetailsCard({ product: p }: { product: ProductRow }) {
           size_id: sizeId,
           category_id: categoryId || null,
           stock_unit: unit,
-          pieces_per_box: ppbNum,
-          sqft_per_box: spbNum,
-          // Kept in step with the box size; the older per-piece field otherwise.
-          sqft_per_piece: sqftPerPieceFromBox(ppbNum, spbNum) ?? (unit === "sqft" ? sppNum : null),
+          // With a box conversion, the per-piece area follows it (see Unit conversion).
+          ...(p.piecesPerBox ? {} : { sqft_per_piece: unit === "sqft" ? sppNum : p.sqftPerPiece }),
           low_stock_threshold: low,
           active,
         },
@@ -262,15 +257,7 @@ function DetailsCard({ product: p }: { product: ProductRow }) {
             ]}
           />
           {unit !== p.unit && p.totalQty !== 0 && <p className="text-sm text-warning">The unit can only be changed while the stock is 0.</p>}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="pd-ppb" label="Pieces per box" hint="This tile's own box size.">
-              <Input id="pd-ppb" className="h-12 text-base" inputMode="numeric" value={ppb} onChange={(e) => setPpb(e.target.value)} />
-            </Field>
-            <Field id="pd-spb" label="Sq. Ft. per box" hint="As printed on the box, e.g. 15.5.">
-              <Input id="pd-spb" className="h-12 text-base" inputMode="decimal" value={spb} onChange={(e) => setSpb(e.target.value)} />
-            </Field>
-          </div>
-          {unit === "sqft" && !ppb.trim() && (
+          {unit === "sqft" && !p.piecesPerBox && (
             <Field id="pd-spp" label="Sq. Ft. per piece (optional)" hint="Lets slips use pieces for this tile.">
               <Input id="pd-spp" className="h-12 text-base" inputMode="decimal" value={spp} onChange={(e) => setSpp(e.target.value)} />
             </Field>

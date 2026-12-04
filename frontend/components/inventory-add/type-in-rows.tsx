@@ -78,8 +78,8 @@ export function TypeInRows({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted">
-        Total = boxes × pieces per box + loose pieces. Tiles already saved use their own box size; for a new tile, enter its
-        pieces per box and Sq. Ft. per box.
+        Enter Boxes and Loose pieces. Saved tiles use their own conversion (1 box = N pieces) automatically. Pcs/box and Sq
+        ft/box are only needed for a tile that has none yet; Sq. Ft. is worked out from the size when left empty.
       </p>
       <div className={`hidden gap-2 px-1 text-xs font-medium text-muted sm:grid ${GRID}`}>
         <span>#</span>

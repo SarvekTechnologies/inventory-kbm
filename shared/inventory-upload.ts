@@ -5,12 +5,14 @@
  * The database function `import_products` re-validates everything; checks
  * here exist so the admin sees every problem in the preview, before saving.
  *
- * Boxes: every tile has its own "pieces per box". Existing tiles always use
- * the box size saved on the tile; new tiles must bring theirs in the row.
+ * Boxes: every tile has its own conversion (1 box = N pieces). Only Boxes and
+ * Loose pieces are needed: existing tiles use their saved conversion, and a
+ * row may give one for a tile that has none yet. Sq. Ft. follows the tile's
+ * saved box area, or its size (e.g. 2x4 ft = 8 sq ft a piece).
  * Total pieces = (boxes × pieces per box) + loose pieces.
  */
 
-import { sqftForPieces, type BoxSize } from "./boxes";
+import { effectiveBoxSize, sqftForPieces, type BoxSize } from "./boxes";
 
 export const STOCK_UNITS = ["piece", "sqft"] as const;
 export type StockUnit = (typeof STOCK_UNITS)[number];
@@ -74,6 +76,8 @@ export interface UploadRow {
 
 /** What we know about a tile that is already saved. */
 export interface ExistingProduct extends BoxSize {
+  /** For the "edit conversion" link in the preview. */
+  id?: string;
   unit: StockUnit;
 }
 
@@ -83,6 +87,12 @@ export interface RowCalc {
   piecesPerBox: number | null;
   sqftPerBox: number | null;
   boxSizeFrom: "saved" | "file" | null;
+  /** Where the Sq. Ft. figure comes from: saved box area, the row, or the tile size. */
+  sqftFrom: "saved" | "file" | "size" | "piece" | null;
+  /** The row gave a different pieces per box than the one saved on the tile. */
+  differs: number | null;
+  /** Saved tile, for the "edit conversion" link. */
+  productId: string | null;
   /** Total pieces = boxes × pieces per box + loose pieces (null for Sq. Ft. rows). */
   pieces: number | null;
   /** Area of the total, using this tile's own conversion (null if unknown). */
@@ -207,35 +217,51 @@ export function checkRows(rows: UploadRow[], ctx: CheckContext): CheckedRow[] {
       }
     }
 
-    // Which box size applies: the tile's saved one always wins.
+    // Which conversion applies: the tile's saved one always wins.
     const validFileSize = given(filePpb) && !Number.isNaN(filePpb) && isWhole(filePpb) && filePpb >= 1;
-    const calc: RowCalc = { piecesPerBox: null, sqftPerBox: null, boxSizeFrom: null, pieces: null, sqft: null };
-    if (saved?.piecesPerBox) {
-      calc.piecesPerBox = saved.piecesPerBox;
-      calc.sqftPerBox = saved.sqftPerBox;
-      calc.boxSizeFrom = "saved";
-      if (validFileSize && filePpb !== saved.piecesPerBox)
-        notes.push(`Uses the saved box size (${saved.piecesPerBox} per box), not ${fmt(filePpb)} from this row.`);
-    } else if (validFileSize) {
-      calc.piecesPerBox = filePpb;
-      calc.sqftPerBox = given(fileSpb) && fileSpb > 0 ? fileSpb : null;
-      calc.boxSizeFrom = "file";
-      if (saved && status === "add-stock") notes.push("This box size will be saved on the tile.");
-    }
-
-    if (!saved && row.tileCode) {
-      // New tile: its box size must come with it (never a common default).
-      if (!given(filePpb)) errors.push("New tile: enter its pieces per box.");
-      if (!given(fileSpb)) errors.push("New tile: enter its Sq. Ft. per box.");
-    }
-    if (boxesOk && (boxes ?? 0) > 0 && !calc.piecesPerBox && !errors.some((e) => e.startsWith("New tile")))
-      errors.push("This tile has no pieces per box saved. Enter it in the row, or use loose pieces only.");
-
-    const size: BoxSize = {
-      piecesPerBox: calc.piecesPerBox,
-      sqftPerBox: calc.sqftPerBox,
-      sqftPerPiece: saved?.sqftPerPiece ?? (given(row.sqftPerPiece) && row.sqftPerPiece > 0 ? row.sqftPerPiece : null),
+    const validFileSpb = given(fileSpb) && !Number.isNaN(fileSpb) && fileSpb > 0 ? fileSpb : null;
+    const calc: RowCalc = {
+      piecesPerBox: null,
+      sqftPerBox: null,
+      boxSizeFrom: null,
+      sqftFrom: null,
+      differs: null,
+      productId: saved?.id ?? null,
+      pieces: null,
+      sqft: null,
     };
+    let base: BoxSize = { piecesPerBox: null, sqftPerBox: null, sqftPerPiece: null };
+    if (saved?.piecesPerBox) {
+      base = saved;
+      calc.boxSizeFrom = "saved";
+      if (validFileSize && filePpb !== saved.piecesPerBox) {
+        calc.differs = filePpb;
+        notes.push(
+          `Saved conversion is 1 box = ${saved.piecesPerBox} pcs; this row says ${fmt(filePpb)}. The saved one is used — edit the tile if the box has changed.`,
+        );
+      }
+    } else if (validFileSize) {
+      base = { piecesPerBox: filePpb, sqftPerBox: validFileSpb, sqftPerPiece: saved?.sqftPerPiece ?? null };
+      calc.boxSizeFrom = "file";
+      if (saved && status === "add-stock") notes.push("This conversion will be saved on the tile.");
+    } else if (saved) {
+      base = saved;
+    }
+    if (!base.sqftPerPiece && given(row.sqftPerPiece) && row.sqftPerPiece > 0) base = { ...base, sqftPerPiece: row.sqftPerPiece };
+
+    if (boxesOk && (boxes ?? 0) > 0 && !base.piecesPerBox)
+      errors.push(
+        saved
+          ? "This tile has no box conversion yet (1 box = ? pieces). Set it on the tile page, add a Pieces per box column, or use loose pieces only."
+          : "New tile: add its Pieces per box (1 box = ? pieces) to add stock in boxes, or use loose pieces only.",
+      );
+
+    // Sq. Ft.: saved box area → area in the row → worked out from the tile size.
+    const eff = effectiveBoxSize(base, row.size);
+    calc.piecesPerBox = eff.piecesPerBox;
+    calc.sqftPerBox = eff.sqftPerBox;
+    calc.sqftFrom = eff.sqftFrom === "saved" ? (calc.boxSizeFrom === "file" ? "file" : "saved") : eff.sqftFrom;
+    const size: BoxSize = eff;
     const b = boxesOk ? (boxes ?? 0) : 0;
     const loose = qtyOk ? (qty ?? 0) : 0;
     if (row.unit === "sqft") {
@@ -287,7 +313,8 @@ export function toImportPayload(rows: CheckedRow[]) {
       low_stock_threshold: r.lowStock ?? null,
       sqft_per_piece: r.sqftPerPiece ?? null,
       pieces_per_box: r.piecesPerBox ?? null,
-      sqft_per_box: r.sqftPerBox ?? null,
+      // A new conversion from this row is saved with its Sq. Ft. (from the row, or worked out from the size).
+      sqft_per_box: r.sqftPerBox ?? (r.calc.boxSizeFrom === "file" && r.calc.sqftFrom === "size" ? r.calc.sqftPerBox : null),
     }));
 }
 
