@@ -265,3 +265,25 @@ No database change; existing stock is untouched (it is stored in pieces).
   - damage on TEST tile TA-102 (MALI WAALA GODOWN): DMG-000001 for 1 pc with 2 test photos → approved → tile showed good 20 / damaged 1 / display 2 / total 23 → DMR-000001 repaired, so good stock is back to 15;
   - TA-102 gallery: 2 test photos added, arrows and keys, make main, both removed again;
   - mobile 375×812: menu scrolls to the last item and the page behind is locked.
+
+## Product units: Piece, Box, Bag (2026-12-06)
+- Migrations (cloud, after a dry run; additive, no data changed):
+  - `…018_box_bag_units`: `stock_unit` gains `box` and `bag` (`sqft` stays only for old records).
+  - `…019_product_unit_logic`:
+    - setups: Piece only (`piece`, no pieces per box), Box + Piece (`piece` + pieces per box, stock kept in pieces), Box only (`box`, whole boxes), Bag only (`bag`);
+    - `_check_qty`: whole numbers for Piece, Box and Bag; `to_stock_unit`: same unit, or boxes → pieces for Box + Piece only; everything else (including Sq. Ft.) is refused (`unit-not-allowed`);
+    - checks: pieces per box only for Box + Piece; Sq. Ft. per box only for Box products (information);
+    - `_guard_product_unit`: no new Sq. Ft. products; the unit can't change while there is good, display or damaged stock, an open slip line or a waiting damage report; Piece can't be switched off while an open slip has the item in boxes;
+    - `import_products`: rows are Piece / Box / Bag; a new Box row with pieces per box becomes Box + Piece, without it Box only; existing items keep their setup (Piece is never switched on from a file) and a row in another unit is refused;
+    - `company_stock_summary`: pieces, boxes and bags (good / display / damaged) plus Sq. Ft. as information.
+  - The 164 existing products were already Box + Piece; their stock and loose pieces are unchanged.
+- App: the product page has a Unit card (Piece / Box / Bag; for Box an unticked "Also count pieces" with "1 Box = __ Pieces"); Add products & stock asks for the unit once (Box shows only Boxes + Sq. Ft. per box unless pieces are ticked; Piece and Bag show one number column); stock forms, display transfers/returns, damage, slips and the finalize preview use the item's own unit only; inventory filter, dashboard, ledger and Excel export show the unit per item. Excel template has Box + Piece, Box, Piece and Bag examples.
+- Checks: 123 unit tests and 299 DB tests pass (new 07_product_units: 50); `next build` is OK.
+- Browser run as admin (2026-12-06), TEST data only (company TEST Atom, MALI WAALA GODOWN):
+  - created TEST-BOX-1 (Box only, 3 boxes, 16 sq ft per box → "48 sq ft" info) and TEST-BAG-1 (5 bags);
+  - a Bag row for TEST-BOX-1 was refused in the preview ("counted in boxes; this row says Bag");
+  - inventory shows "3 boxes" / "5 bags"; the unit filter lists Box + Piece, Box only, Piece only, Bag only;
+  - TEST-BOX-1: turning on "Also count pieces" while it has stock is refused; Receive asks for Boxes only;
+  - dashboard TEST Atom row: 237 pcs / 3 boxes / 5 bags in godowns, Sq. Ft. as info;
+  - new slip with TEST-BAG-1 asks for Bags only (not saved).
+- All TEST data was kept (TEST-BOX-1 and TEST-BAG-1 are new TEST items).

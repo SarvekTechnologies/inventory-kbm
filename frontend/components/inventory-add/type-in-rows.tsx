@@ -15,7 +15,7 @@ import {
   type ConversionCells,
   type ConversionPatch,
 } from "@/frontend/lib/conversion-fill";
-import { parsePastedLines, type StockUnit } from "@/shared/inventory-upload";
+import { parsePastedLines, type EntryUnit } from "@/shared/inventory-upload";
 
 /** Box size cells (Pcs per box, Sq ft per box) auto-fill: see conversion-fill.ts. */
 export interface TypeRow extends ConversionCells {
@@ -46,7 +46,12 @@ const describeConversion = (c: Conversion) =>
     .filter(Boolean)
     .join(", ");
 
-const GRID = "sm:grid-cols-[2rem_minmax(0,1.5fr)_repeat(4,minmax(0,0.8fr))_auto_auto]";
+/** Column layout by how many number columns are shown. */
+const GRIDS = {
+  1: "sm:grid-cols-[2rem_minmax(0,1.5fr)_repeat(1,minmax(0,0.8fr))_auto_auto]",
+  2: "sm:grid-cols-[2rem_minmax(0,1.5fr)_repeat(2,minmax(0,0.8fr))_auto_auto]",
+  4: "sm:grid-cols-[2rem_minmax(0,1.5fr)_repeat(4,minmax(0,0.8fr))_auto_auto]",
+} as const;
 
 /**
  * One line per tile code: code, boxes, loose quantity, box size (for new
@@ -58,6 +63,7 @@ export function TypeInRows({
   rows,
   onChange,
   unit,
+  withPieces,
   saved,
   lastUsed,
   disabled,
@@ -69,13 +75,20 @@ export function TypeInRows({
   /** Last box size used in this browser tab. */
   lastUsed: Conversion | null;
   /** The one unit chosen in "Choose for all rows"; every row uses it. */
-  unit: StockUnit;
+  unit: EntryUnit;
+  /** Box: also count pieces (boxes + loose pieces, with pieces per box). */
+  withPieces: boolean;
   disabled?: boolean;
 }) {
   const fileInputs = useRef(new Map<string, HTMLInputElement>());
   // After row 1's box size changes: how many rows keep different values of their own.
   const [askApply, setAskApply] = useState(0);
-  const looseLabel = unit === "sqft" ? "Loose Sq. Ft." : "Loose pieces";
+  // Box + Piece: boxes, loose pieces, pieces per box, Sq. Ft. per box. Box only: boxes, Sq. Ft. per box.
+  // Piece / Bag: one number column.
+  const box = unit === "box";
+  const pieces = box && withPieces;
+  const GRID = GRIDS[pieces ? 4 : box ? 2 : 1];
+  const looseLabel = box ? "Loose pieces" : unit === "bag" ? "Bags" : "Pieces";
 
   const update = (key: string, patch: Partial<TypeRow>) => onChange(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const remove = (key: string) => {
@@ -111,11 +124,21 @@ export function TypeInRows({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted">
-        Enter Boxes and Loose pieces. The box size typed in row 1 fills the rows below, and each new row copies the one
-        above; change any row on its own if a tile differs. Tiles that already have a box size use theirs (shown as
-        &ldquo;saved&rdquo;). Sq. Ft. is worked out from the size when left empty.
+        {pieces ? (
+          <>
+            Enter Boxes and Loose pieces. The box size typed in row 1 fills the rows below, and each new row copies the one
+            above; change any row on its own if a tile differs. Tiles that already have a box size use theirs (shown as
+            &ldquo;saved&rdquo;). Sq. Ft. is worked out from the size when left empty.
+          </>
+        ) : box ? (
+          "Enter whole boxes. Sq. Ft. per box is optional (information only). Existing items keep their own unit."
+        ) : unit === "bag" ? (
+          "Enter the number of bags. Bags have no conversion."
+        ) : (
+          "Enter the number of pieces. Piece items have no conversion."
+        )}
       </p>
-      {offerLast && (
+      {pieces && offerLast && (
         <p className="flex flex-wrap items-center gap-2 rounded-control bg-surface-muted px-3 py-2 text-sm">
           <span>
             Last used box size: <strong>{describeConversion(offerLast)}</strong>
@@ -131,7 +154,7 @@ export function TypeInRows({
           </Button>
         </p>
       )}
-      {askApply > 0 && (
+      {pieces && askApply > 0 && (
         <div role="status" className="flex flex-wrap items-center gap-2 rounded-control bg-warning-soft px-3 py-2 text-sm">
           <span>
             Row 1 box size is now <strong>{(rows[0] && describeConversion(rows[0])) || "empty"}</strong>. {askApply}{" "}
@@ -156,10 +179,10 @@ export function TypeInRows({
       <div className={`hidden gap-2 px-1 text-xs font-medium text-muted sm:grid ${GRID}`}>
         <span>#</span>
         <span>Tile code</span>
-        <span>Boxes</span>
-        <span>{looseLabel}</span>
-        <span>Pcs per box</span>
-        <span>Sq ft per box</span>
+        {box && <span>Boxes</span>}
+        {(pieces || !box) && <span>{looseLabel}</span>}
+        {pieces && <span>Pcs per box</span>}
+        {box && <span>Sq ft per box</span>}
         <span>Photo (optional)</span>
         <span className="sr-only">Remove</span>
       </div>
@@ -185,6 +208,7 @@ export function TypeInRows({
               onChange={(e) => update(r.key, { tileCode: e.target.value })}
               onPaste={(e) => onPaste(r.key, e)}
             />
+            {box && (
             <Input
               aria-label={`Boxes, row ${i + 1}`}
               placeholder="Boxes"
@@ -194,15 +218,19 @@ export function TypeInRows({
               className="h-11 text-base"
               onChange={(e) => update(r.key, { boxes: e.target.value })}
             />
+            )}
+            {(pieces || !box) && (
             <Input
               aria-label={`${looseLabel}, row ${i + 1}`}
-              placeholder={unit === "sqft" ? "Sq. Ft." : "Loose"}
+              placeholder={box ? "Loose" : looseLabel}
               inputMode="decimal"
               value={r.quantity}
               disabled={disabled}
               className="h-11 text-base"
               onChange={(e) => update(r.key, { quantity: e.target.value })}
             />
+            )}
+            {pieces && (
             <Input
               aria-label={`Pieces per box, row ${i + 1}`}
               placeholder={useSaved ? `${own?.piecesPerBox} saved` : "Pcs/box"}
@@ -213,6 +241,8 @@ export function TypeInRows({
               className="h-11 text-base"
               onChange={(e) => editBoxSize(i, { piecesPerBox: e.target.value, ...(useSaved ? { sqftPerBox: "" } : {}) })}
             />
+            )}
+            {box && (
             <Input
               aria-label={`Sq ft per box, row ${i + 1}`}
               placeholder={useSaved ? `${own?.sqftPerBox ?? "size"} saved` : "Sq ft/box"}
@@ -225,6 +255,7 @@ export function TypeInRows({
                 editBoxSize(i, { sqftPerBox: e.target.value, ...(useSaved ? { piecesPerBox: String(own?.piecesPerBox ?? "") } : {}) })
               }
             />
+            )}
             <div className="flex min-w-0 items-center gap-1">
               <input
                 ref={(el) => {

@@ -45,7 +45,7 @@ select is(tests.err($$update public.products set pieces_per_box = 0 where id = '
 select is((public.import_products('[{"row":2,"company":"Atom","size":"2x4","tile_code":"BX1","boxes":10,"quantity":3,"unit":"piece","godown":"Main"}]'::jsonb, 'add_stock') ->> 'stock_added')::int, 1, 'boxes + pieces added to an existing tile');
 select is(tests.row('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-00000000600d'), '63/0', '10 boxes x 6 + 3 = 63 pieces');
 select is(public.import_products('[{"row":2,"company":"Atom","size":"2x4","tile_code":"BX2","boxes":2,"godown":"Main"}]'::jsonb, 'add_stock') -> 'rows' -> 0 ->> 'message',
-  'Set "pieces per box" for BX2 on its page first, or enter the quantity in pieces.', 'boxes need a box size');
+  'BX2 is counted in pieces, not boxes.', 'Piece only tile refuses boxes');
 select is(public.import_products('[{"row":2,"company":"Atom","size":"2x4","tile_code":"NEW1","boxes":2,"godown":"Main"}]'::jsonb, 'add_stock') -> 'rows' -> 0 ->> 'status',
   'error', 'a new tile cannot be added in boxes');
 select is(public.import_products('[{"row":2,"company":"Atom","size":"2x4","tile_code":"BX1","boxes":1.5,"godown":"Main"}]'::jsonb, 'add_stock') -> 'rows' -> 0 ->> 'message',
@@ -93,18 +93,19 @@ select is(tests.row('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-
 
 -- =============================================================== box sizes in the upload (migration 12)
 -- New tile with its own box size: 5 pieces = 10 sq ft per box. 2 boxes + 1 piece = 11 pieces.
-select is((public.import_products('[{"row":2,"company":"Atom","size":"2x4","tile_code":"NB1","boxes":2,"quantity":1,"unit":"piece","godown":"Shop","pieces_per_box":5,"sqft_per_box":10}]'::jsonb, 'add_stock') ->> 'created')::int, 1, 'new tile created with a box size');
+select is((public.import_products('[{"row":2,"company":"Atom","size":"2x4","tile_code":"NB1","boxes":2,"quantity":1,"unit":"box","godown":"Shop","pieces_per_box":5,"sqft_per_box":10}]'::jsonb, 'add_stock') ->> 'created')::int, 1, 'new tile created with a box size');
 select is((select pieces_per_box || '/' || sqft_per_box::numeric(10,1) || '/' || sqft_per_piece::numeric(10,1) || '/' || total_qty::int from public.products where tile_code = 'NB1'), '5/10.0/2.0/11', 'box size saved; 2 x 5 + 1 = 11 pieces');
 -- Sq. Ft. tile: 2 boxes of 15.5 sq ft = exactly 31 sq ft (no rounding through pieces).
-select is((public.import_products('[{"row":2,"company":"Atom","size":"2x4","tile_code":"NB2","boxes":2,"unit":"sqft","godown":"Shop","pieces_per_box":6,"sqft_per_box":15.5}]'::jsonb, 'add_stock') ->> 'created')::int, 1, 'new Sq. Ft. tile');
-select is((select total_qty from public.products where tile_code = 'NB2'), 31.000, '2 boxes x 15.5 = 31 sq ft exactly');
+select is((public.import_products('[{"row":2,"company":"Atom","size":"2x4","tile_code":"NB2","boxes":2,"unit":"box","godown":"Shop","sqft_per_box":15.5}]'::jsonb, 'add_stock') ->> 'created')::int, 1, 'new Box only tile');
+select is((select stock_unit || '/' || total_qty::int || '/' || sqft_per_box || '/' || coalesce(pieces_per_box::text, 'none') from public.products where tile_code = 'NB2'), 'box/2/15.500/none', 'Box only: 2 whole boxes, Piece not enabled');
 -- Existing tile keeps its own box size even if the file says otherwise (BX1 = 6).
-select is((public.import_products('[{"row":2,"company":"Atom","size":"2x4","tile_code":"BX1","boxes":1,"godown":"Shop","pieces_per_box":99}]'::jsonb, 'add_stock') ->> 'stock_added')::int, 1, 'existing tile: file box size ignored');
+select is((public.import_products('[{"row":2,"company":"Atom","size":"2x4","tile_code":"BX1","boxes":1,"unit":"box","godown":"Shop","pieces_per_box":99}]'::jsonb, 'add_stock') ->> 'stock_added')::int, 1, 'existing tile: file box size ignored');
 select is((select pieces_per_box from public.products where id = '00000000-0000-0000-0000-0000000000f1'), 6, 'BX1 still 6 per box');
 select is(tests.row('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-00000000600e'), '44/0', 'Shop: 38 + 1 box of 6 = 44');
--- Existing tile without a box size gets the file's one.
-select is((public.import_products('[{"row":2,"company":"Atom","size":"2x4","tile_code":"BX2","boxes":3,"godown":"Shop","pieces_per_box":4,"sqft_per_box":8}]'::jsonb, 'add_stock') ->> 'stock_added')::int, 1, 'existing tile without box size');
-select is((select pieces_per_box || '/' || total_qty::int from public.products where id = '00000000-0000-0000-0000-0000000000f2'), '4/12', 'box size saved, 3 x 4 = 12 pieces');
+-- Existing Piece only tile: the file can't switch Box/Piece on by itself.
+select is(public.import_products('[{"row":2,"company":"Atom","size":"2x4","tile_code":"BX2","boxes":3,"unit":"box","godown":"Shop","pieces_per_box":4,"sqft_per_box":8}]'::jsonb, 'add_stock') -> 'rows' -> 0 ->> 'message',
+  'BX2 is counted in pieces; this row says Box.', 'existing Piece only tile: Box row refused');
+select is((select coalesce(pieces_per_box::text, 'none') || '/' || total_qty::int from public.products where id = '00000000-0000-0000-0000-0000000000f2'), 'none/0', 'Piece not enabled automatically, no stock added');
 select is(public.import_products('[{"row":2,"company":"Atom","size":"2x4","tile_code":"NB3","boxes":1,"godown":"Shop","sqft_per_box":8}]'::jsonb, 'add_stock') -> 'rows' -> 0 ->> 'status', 'error', 'sq ft per box needs pieces per box');
 select is(tests.err($$update public.products set pieces_per_box = null where tile_code = 'NB1'$$), '23514', 'sq ft per box cannot exist without pieces per box');
 reset role;

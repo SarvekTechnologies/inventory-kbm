@@ -15,7 +15,8 @@ import { fetchProduct, type ProductRow } from "@/frontend/queries/inventory";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { useCreateSlip, useUpdateSlip, type SlipDetail } from "@/frontend/queries/slips";
 import { describeBoxSize, splitBoxes, totalPieces } from "@/shared/boxes";
-import { isUuid, UNIT_LABEL, type StockUnit } from "@/shared/catalog";
+import { isUuid } from "@/shared/catalog";
+import { quantityLabel } from "@/shared/units";
 import { checkSlipLines, MAX_SLIP_LINES, normalizeVehicle, usesBoxes, type SlipLineDraft } from "@/shared/slips";
 
 function lineFrom(
@@ -53,9 +54,12 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
 
   const [lines, setLines] = useState<SlipLineDraft[]>(() =>
     (slip?.lines ?? []).map((l) => {
-      // Saved in pieces; shown again as boxes + loose pieces for boxed tiles.
-      const boxed = l.unit === "piece" && l.stockUnit === "piece" && l.piecesPerBox;
-      const split = boxed ? splitBoxes(l.qty, l.piecesPerBox) : null;
+      // Box + Piece lines are kept in pieces and shown again as boxes + loose pieces.
+      const inBoxes = l.unit === "box" && l.stockUnit === "piece" && l.piecesPerBox;
+      const qty = inBoxes ? l.qty * l.piecesPerBox! : l.qty;
+      const unit = inBoxes ? "piece" : l.unit;
+      const boxed = unit === "piece" && l.stockUnit === "piece" && l.piecesPerBox;
+      const split = boxed ? splitBoxes(qty, l.piecesPerBox) : null;
       return {
         key: String(l.id),
         productId: l.productId,
@@ -67,8 +71,8 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
         piecesPerBox: l.piecesPerBox,
         godownId: l.godownId,
         boxesText: split?.boxes ? String(split.boxes) : "",
-        qtyText: split ? (split.loose ? String(split.loose) : "") : String(l.qty),
-        unit: l.unit,
+        qtyText: split ? (split.loose ? String(split.loose) : "") : String(qty),
+        unit,
       };
     }),
   );
@@ -126,7 +130,6 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
         ) : (
           <ol className="flex flex-col gap-3">
             {lines.map((l, i) => {
-              const convertible = l.stockUnit === "sqft" && l.sqftPerPiece !== null;
               const boxed = usesBoxes(l);
               const err = errors.get(l.key);
               const b = Number(l.boxesText || 0);
@@ -161,19 +164,12 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
                     <Input
                       aria-label={boxed ? `Loose pieces of ${l.tileCode}` : `Quantity of ${l.tileCode}`}
                       className="h-12 text-base"
-                      inputMode="decimal"
-                      placeholder={boxed ? "Loose pieces" : "Quantity"}
+                      inputMode="numeric"
+                      placeholder={boxed ? "Loose pieces" : quantityLabel(l.stockUnit)}
                       value={l.qtyText}
                       onChange={(e) => patch(l.key, { qtyText: e.target.value })}
                     />
-                    {boxed ? null : convertible ? (
-                      <Select aria-label={`Unit for ${l.tileCode}`} className="h-12 text-base" value={l.unit} onChange={(e) => patch(l.key, { unit: e.target.value as StockUnit })}>
-                        <option value="sqft">{UNIT_LABEL.sqft}</option>
-                        <option value="piece">{UNIT_LABEL.piece}</option>
-                      </Select>
-                    ) : (
-                      <span className="flex h-12 items-center px-2 text-muted">{UNIT_LABEL[l.stockUnit]}</span>
-                    )}
+                    {boxed ? null : <span className="flex h-12 items-center px-2 text-muted">{quantityLabel(l.stockUnit)}</span>}
                   </div>
                   {boxed && total !== null && total > 0 && (
                     <p className="mt-2 text-sm text-muted">= {total.toLocaleString("en-IN")} pieces</p>

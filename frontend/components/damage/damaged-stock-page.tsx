@@ -18,7 +18,8 @@ import { useDamagedStock, useDamageResolutions, useResolveDamage, type DamagedSt
 import { useMasterList } from "@/frontend/queries/master-data";
 import { productImageUrl } from "@/frontend/queries/product-photos";
 import { sqftPerPieceFromSize } from "@/shared/boxes";
-import { formatNumber, UNIT_LABEL } from "@/shared/catalog";
+import { formatNumber } from "@/shared/catalog";
+import { quantityLabel } from "@/shared/units";
 
 /** Admin: damaged stock in each godown, and what was done with it. */
 export function DamagedStockPage() {
@@ -55,8 +56,10 @@ export function DamagedStockPage() {
         <Card className="p-6 text-muted">No damaged stock {godownId ? "in this godown" : "in any godown"}.</Card>
       ) : (
         [...groups.entries()].map(([name, list]) => {
-          const pieces = list.filter((r) => r.unit === "piece").reduce((t, r) => t + r.damagedQty, 0);
-          const sqft = list.filter((r) => r.unit === "sqft").reduce((t, r) => t + r.damagedQty, 0);
+          const sum = (u: string) => list.filter((r) => r.unit === u).reduce((t, r) => t + r.damagedQty, 0);
+          const pieces = sum("piece");
+          const boxes = sum("box");
+          const bags = sum("bag");
           return (
             <Card key={name}>
               <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
@@ -64,7 +67,8 @@ export function DamagedStockPage() {
                 <span className="text-sm font-medium text-danger">
                   {list.length} tile{list.length === 1 ? "" : "s"} damaged
                   {pieces ? ` · ${formatNumber(pieces)} pcs` : ""}
-                  {sqft ? ` · ${formatNumber(sqft)} ${UNIT_LABEL.sqft}` : ""}
+                  {boxes ? ` · ${formatNumber(boxes)} ${boxes === 1 ? "box" : "boxes"}` : ""}
+                  {bags ? ` · ${formatNumber(bags)} ${bags === 1 ? "bag" : "bags"}` : ""}
                 </span>
               </CardHeader>
               <CardContent>
@@ -174,7 +178,7 @@ function DamagedRow({ row: r }: { row: DamagedStockRow }) {
       {kind && (
         <form onSubmit={save} className="flex flex-col gap-3 rounded-card border border-border bg-surface-muted/40 p-3" noValidate>
           <p className="text-sm text-muted">
-            {kind === "repaired" ? "These pieces go back into good stock in this godown." : "These pieces are thrown away: they leave the damaged count for good."}
+            {kind === "repaired" ? "This goes back into good stock in this godown." : "This is thrown away: it leaves the damaged count for good."}
           </p>
           {boxed ? (
             <BoxQtyInput
@@ -185,7 +189,7 @@ function DamagedRow({ row: r }: { row: DamagedStockRow }) {
               size={{ piecesPerBox: r.piecesPerBox!, sqftPerBox: null, sqftPerPiece: sqftPerPieceFromSize(r.sizeLabel) }}
             />
           ) : (
-            <Field id={`ds-q-${r.productId}-${r.godownId}`} label={r.unit === "piece" ? "Pieces" : `Quantity (${UNIT_LABEL.sqft})`} hint={`Damaged here: ${qtyText(r.damagedQty, r)}`}>
+            <Field id={`ds-q-${r.productId}-${r.godownId}`} label={quantityLabel(r.unit)} hint={`Damaged here: ${qtyText(r.damagedQty, r)}`}>
               <Input id={`ds-q-${r.productId}-${r.godownId}`} className="h-12 text-base" inputMode="decimal" value={qtyText_} onChange={(e) => setQtyText(e.target.value)} />
             </Field>
           )}

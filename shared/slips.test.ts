@@ -32,14 +32,22 @@ describe("checkSlipLines", () => {
     [{ qtyText: "ten" }, "Enter a number, e.g. 25."],
     [{ qtyText: "0" }, "Must be more than 0."],
     [{ qtyText: "2.5" }, "Pieces must be a whole number."],
-    [{ unit: "sqft" as const, stockUnit: "sqft" as const, qtyText: "1.2345" }, "At most 3 decimal places."],
-    [{ unit: "piece" as const, stockUnit: "sqft" as const }, "This tile is counted in Sq. Ft. only."],
+    [{ unit: "bag" as const, stockUnit: "bag" as const, qtyText: "1.5" }, "Bags must be a whole number."],
+    [{ unit: "piece" as const, stockUnit: "bag" as const }, "This item is counted in bags only."],
+    [{ unit: "piece" as const, stockUnit: "box" as const }, "This item is counted in boxes only."],
+    [{ unit: "box" as const, stockUnit: "piece" as const }, "This item is counted in pieces only."],
+    [{ unit: "sqft" as const, stockUnit: "piece" as const, piecesPerBox: 6 }, "This item is counted in boxes + pieces only."],
   ])("explains a bad line %#", (patch, message) => {
     const l = line(patch);
     expect(checkSlipLines([l]).errors.get(l.key)).toBe(message);
   });
-  it("allows pieces for a Sq. Ft. tile with a conversion", () => {
-    expect(checkSlipLines([line({ stockUnit: "sqft", sqftPerPiece: 4, unit: "piece" })]).errors.size).toBe(0);
+  it("takes whole boxes for Box only and bags for Bag", () => {
+    const r = checkSlipLines([line({ unit: "box", stockUnit: "box", qtyText: "4" }), line({ productId: "p2", unit: "bag", stockUnit: "bag", qtyText: "12" })]);
+    expect(r.errors.size).toBe(0);
+    expect(r.payload.map((p) => [p.qty, p.unit])).toEqual([
+      [4, "box"],
+      [12, "bag"],
+    ]);
   });
   it("flags the same tile and godown twice", () => {
     const second = line();
@@ -90,19 +98,26 @@ describe("deductionSummary", () => {
     const rows = deductionSummary(
       [
         { ...base, productId: "p", godownId: "g", qty: 5, unit: "piece" },
-        { ...base, productId: "p", godownId: "g", qty: 6, unit: "sqft" },
+        { ...base, productId: "p", godownId: "g", qty: 1, unit: "box" },
       ],
       [{ productId: "p", godownId: "g", qty: 20, displayQty: 2 }],
     );
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ take: 8, available: 18, after: 10, short: false });
+    // 5 pieces + 1 box of 4 = 9 pieces
+    expect(rows[0]).toMatchObject({ take: 9, available: 18, after: 9, short: false });
   });
   it("flags a shortage and treats a missing stock row as zero", () => {
     const rows = deductionSummary([{ ...base, productId: "p", godownId: "g2", qty: 3, unit: "piece" }], []);
     expect(rows[0]).toMatchObject({ take: 3, available: 0, after: -3, short: true });
   });
-  it("can't convert without a size", () => {
-    const rows = deductionSummary([{ ...base, sqftPerPiece: null, productId: "p", godownId: "g", qty: 3, unit: "sqft" }], []);
+  it("Sq. Ft. and boxes without Piece turned on can't be converted", () => {
+    const rows = deductionSummary([{ ...base, productId: "p", godownId: "g", qty: 3, unit: "sqft" }], []);
     expect(rows[0]).toMatchObject({ take: null, after: null, short: false });
+    const noPieces = deductionSummary([{ ...base, piecesPerBox: null, productId: "p", godownId: "g", qty: 3, unit: "box" }], []);
+    expect(noPieces[0]).toMatchObject({ take: null });
+  });
+  it("Box only and Bag are taken as they are", () => {
+    const rows = deductionSummary([{ ...base, stockUnit: "box", piecesPerBox: null, productId: "p", godownId: "g", qty: 3, unit: "box" }], []);
+    expect(rows[0]).toMatchObject({ take: 3, unit: "box" });
   });
 });

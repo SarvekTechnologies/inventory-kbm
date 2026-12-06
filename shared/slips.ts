@@ -1,4 +1,4 @@
-import type { StockUnit } from "./inventory-upload";
+import { quantityLabel, setupWords, unitSetup, type StockUnit } from "./units";
 
 /**
  * Loading slips.
@@ -74,11 +74,6 @@ export interface SlipLinePayload {
   unit: StockUnit;
 }
 
-function decimals(n: number): number {
-  const s = String(n);
-  return s.includes(".") ? s.split(".")[1]!.length : 0;
-}
-
 /**
  * Checks slip lines before sending them. Returns a message per line key
  * (empty map = all good) plus the payload for the database.
@@ -103,10 +98,9 @@ export function checkSlipLines(lines: SlipLineDraft[]): { errors: Map<string, st
     else if (boxed && !Number.isInteger(boxes)) error = "Boxes must be a whole number.";
     else if (Number.isNaN(qty)) error = "Enter a number, e.g. 25.";
     else if (qty <= 0) error = "Must be more than 0.";
-    else if (l.unit === "piece" && !Number.isInteger(qty)) error = "Pieces must be a whole number.";
-    else if (l.unit === "sqft" && decimals(qty) > 3) error = "At most 3 decimal places.";
-    else if (l.unit !== l.stockUnit && !(l.stockUnit === "sqft" && l.sqftPerPiece)) {
-      error = `This tile is counted in ${l.stockUnit === "sqft" ? "Sq. Ft." : "pieces"} only.`;
+    else if (l.unit !== "sqft" && !Number.isInteger(qty)) error = `${quantityLabel(l.unit)} must be a whole number.`;
+    else if (toStockUnit(qty, l.unit, l.stockUnit, l.piecesPerBox ?? null) === null) {
+      error = `This item is counted in ${setupWords(unitSetup({ unit: l.stockUnit, piecesPerBox: l.piecesPerBox ?? null }))} only.`;
     } else if (seen.has(`${l.productId}|${l.godownId}|${l.unit}`)) error = "This tile and godown is already on the slip.";
     if (error) errors.set(l.key, error);
     else {
@@ -173,11 +167,15 @@ export interface DeductionRow {
   short: boolean;
 }
 
-/** Line quantity in the tile's stock unit, as the database's to_stock_unit() does. */
-export function toStockUnit(qty: number, unit: StockUnit, stockUnit: StockUnit, sqftPerPiece: number | null): number | null {
-  if (unit === stockUnit) return qty;
-  if (!sqftPerPiece || sqftPerPiece <= 0) return null;
-  return unit === "piece" ? Math.round(qty * sqftPerPiece * 1000) / 1000 : Math.round((qty / sqftPerPiece) * 1000) / 1000;
+/**
+ * Line quantity in the product's stock unit, as the database's to_stock_unit()
+ * does: same unit as is; boxes → pieces only for Box + Piece; anything else
+ * (including Sq. Ft.) can't be used — null.
+ */
+export function toStockUnit(qty: number, unit: StockUnit, stockUnit: StockUnit, piecesPerBox: number | null): number | null {
+  if (unit === stockUnit && unit !== "sqft") return qty;
+  if (unit === "box" && stockUnit === "piece" && piecesPerBox) return qty * piecesPerBox;
+  return null;
 }
 
 /**
@@ -192,7 +190,7 @@ export function deductionSummary(
   const rows = new Map<string, DeductionRow>();
   for (const l of lines) {
     const key = `${l.productId}|${l.godownId}`;
-    const take = toStockUnit(l.qty, l.unit, l.stockUnit, l.sqftPerPiece);
+    const take = toStockUnit(l.qty, l.unit, l.stockUnit, l.piecesPerBox);
     const row = rows.get(key);
     if (row) {
       row.take = row.take === null || take === null ? null : Math.round((row.take + take) * 1000) / 1000;

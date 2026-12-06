@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { ChoiceButtons } from "@/frontend/components/inventory-add/choice-buttons";
 import { BoxQtyInput, EMPTY_BOX_QTY, readBoxQty, type BoxQty } from "@/frontend/components/products/box-qty-input";
 import { Button } from "@/frontend/components/ui/button";
 import { Field, Input } from "@/frontend/components/ui/input";
@@ -11,8 +10,8 @@ import type { GodownStock, ProductRow } from "@/frontend/queries/inventory";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { useAdjustStock, useReceiveStock, useTransferStock } from "@/frontend/queries/stock";
 import { effectiveBoxSize, formatBoxes } from "@/shared/boxes";
-import { formatQty, UNIT_LABEL, type StockUnit } from "@/shared/catalog";
-import { parseQuantity } from "@/shared/inventory-upload";
+import { formatQty } from "@/shared/catalog";
+import { quantityLabel, readQtyText } from "@/shared/units";
 
 /** Pieces go on display through Display Area → Transfer to display. */
 export type StockAction = "receive" | "adjust" | "transfer";
@@ -23,18 +22,7 @@ export const ACTION_LABEL: Record<StockAction, string> = {
   transfer: "Move between godowns",
 };
 
-/** Checks a typed quantity for a unit; returns the number or an error message. */
-function readQty(text: string, unit: StockUnit, allowZero: boolean): number | string {
-  const qty = parseQuantity(text);
-  if (qty === null) return "Enter a quantity.";
-  if (Number.isNaN(qty)) return "Enter a number, e.g. 25.";
-  if (qty < 0 || (!allowZero && qty === 0)) return allowZero ? "Can't be below 0." : "Must be more than 0.";
-  if (unit === "piece" && !Number.isInteger(qty)) return "Pieces must be a whole number.";
-  if (unit === "sqft" && (String(qty).split(".")[1]?.length ?? 0) > 3) return "At most 3 decimal places.";
-  return qty;
-}
-
-/** Stock in this tile's own words: "10 boxes + 3 pcs" for boxed piece tiles. */
+/** Stock in this product's own units: "10 boxes + 3 pcs" (Box + Piece), "12 pieces", "4 boxes", "30 bags". */
 export function showQty(qty: number, product: Pick<ProductRow, "unit" | "piecesPerBox">): string {
   return product.unit === "piece" && product.piecesPerBox ? formatBoxes(qty, product.piecesPerBox) : formatQty(qty, product.unit);
 }
@@ -64,7 +52,6 @@ export function StockActionForm({
 
   const [godownId, setGodownId] = useState("");
   const [toGodownId, setToGodownId] = useState("");
-  const [unit, setUnit] = useState<StockUnit>(product.unit);
   const [qtyText, setQtyText] = useState("");
   const [boxQty, setBoxQty] = useState<BoxQty>(EMPTY_BOX_QTY);
   const [note, setNote] = useState("");
@@ -73,19 +60,17 @@ export function StockActionForm({
   const here = stock.find((s) => s.godownId === godownId);
   const current = here?.qty ?? 0;
   const onDisplay = here?.displayQty ?? 0;
-  const canConvert = product.unit === "sqft" && product.sqftPerPiece !== null;
-  const fixedUnit = action === "adjust";
-  const qtyUnit: StockUnit = fixedUnit ? product.unit : unit;
-  // Boxed tiles counted in pieces: type boxes + loose pieces.
+  // Always the product's own unit. Box + Piece: type boxes + loose pieces (saved as pieces).
+  const qtyUnit = product.unit;
   const ppb = product.piecesPerBox;
-  const useBoxes = qtyUnit === "piece" && product.unit === "piece" && ppb !== null;
+  const useBoxes = product.unit === "piece" && ppb !== null;
   const allowZero = action === "adjust";
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     if (!godownId) return setError("Choose a godown.");
-    const qty = useBoxes && ppb ? readBoxQty(boxQty, ppb, allowZero) : readQty(qtyText, qtyUnit, allowZero);
+    const qty = useBoxes && ppb ? readBoxQty(boxQty, ppb, allowZero) : readQtyText(qtyText, qtyUnit, { allowZero });
     if (typeof qty === "string") return setError(qty);
     try {
       if (action === "receive") {
@@ -112,10 +97,12 @@ export function StockActionForm({
 
   const label =
     action === "adjust"
-      ? "Counted quantity in this godown"
+      ? useBoxes
+        ? "Counted quantity in this godown"
+        : `Counted ${quantityLabel(qtyUnit).toLowerCase()} in this godown`
       : useBoxes
         ? "Quantity"
-        : `Quantity (${UNIT_LABEL[qtyUnit]})`;
+        : quantityLabel(qtyUnit);
   const hint =
     action === "adjust" && godownId
       ? `System shows ${showQty(current, product)} here.`
@@ -155,19 +142,6 @@ export function StockActionForm({
           </Field>
         )}
       </div>
-
-      {!fixedUnit && canConvert && (
-        <ChoiceButtons<StockUnit>
-          label="Quantity in"
-          name="sa-unit"
-          value={unit}
-          onChange={setUnit}
-          options={[
-            { value: "sqft", label: UNIT_LABEL.sqft },
-            { value: "piece", label: UNIT_LABEL.piece },
-          ]}
-        />
-      )}
 
       {useBoxes && ppb ? (
         <BoxQtyInput

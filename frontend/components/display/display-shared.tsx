@@ -7,7 +7,7 @@ import { Select } from "@/frontend/components/ui/select";
 import { spotLabel, type DisplayLocation } from "@/frontend/queries/display";
 import { formatBoxes } from "@/shared/boxes";
 import { formatQty, type StockUnit } from "@/shared/catalog";
-import { parseQuantity } from "@/shared/inventory-upload";
+import { readQtyText } from "@/shared/units";
 
 export function DisplayHeader({ icon: Icon, title, intro, action }: { icon: LucideIcon; title: string; intro: ReactNode; action?: ReactNode }) {
   return (
@@ -23,22 +23,15 @@ export function DisplayHeader({ icon: Icon, title, intro, action }: { icon: Luci
   );
 }
 
-/** "70 pieces (11 boxes + 4 pcs)" for boxed tiles; "70 pieces" or "12.5 Sq. Ft." otherwise. */
+/** "70 pieces (11 boxes + 4 pcs)" for Box + Piece; "70 pieces", "4 boxes" or "12 bags" otherwise. */
 export function qtyText(qty: number, t: { unit: StockUnit; piecesPerBox: number | null }): string {
   const base = formatQty(qty, t.unit);
   return t.unit === "piece" && t.piecesPerBox && qty >= t.piecesPerBox ? `${base} (${formatBoxes(qty, t.piecesPerBox)})` : base;
 }
 
-/** A typed quantity in the tile's unit: whole pieces, or Sq. Ft. with up to 3 decimals. */
+/** A typed quantity in the product's own unit (whole pieces, boxes or bags). */
 export function readDisplayQty(text: string, unit: StockUnit, max: number): number | string {
-  const qty = parseQuantity(text);
-  if (qty === null) return unit === "piece" ? "Enter the number of pieces." : "Enter the Sq. Ft.";
-  if (Number.isNaN(qty)) return "Enter a number, e.g. 3.";
-  if (qty <= 0) return "Must be more than 0.";
-  if (unit === "piece" && !Number.isInteger(qty)) return "Pieces must be a whole number.";
-  if (unit === "sqft" && (String(qty).split(".")[1]?.length ?? 0) > 3) return "At most 3 decimal places.";
-  if (qty > max) return `Only ${formatQty(max, unit)} available.`;
-  return qty;
+  return readQtyText(text, unit, { max: Number.isFinite(max) ? max : undefined });
 }
 
 /** Choose the display area first, then the exact spot inside it. */

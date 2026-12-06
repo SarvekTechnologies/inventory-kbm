@@ -1001,6 +1001,16 @@ export type Database = {
         Args: { p_code: string; p_detail?: Json; p_message: string }
         Returns: undefined
       }
+      _import_qty: {
+        Args: {
+          p_boxes: number
+          p_code: string
+          p_ppb: number
+          p_qty: number
+          p_unit: Database["public"]["Enums"]["stock_unit"]
+        }
+        Returns: number
+      }
       _lock_damage_report: {
         Args: { p_id: number; p_version: number }
         Returns: {
@@ -1111,14 +1121,18 @@ export type Database = {
         Returns: {
           company_id: string
           company_name: string
+          damaged_bags: number
+          damaged_boxes: number
           damaged_pieces: number
-          damaged_sqft: number
+          display_bags: number
+          display_boxes: number
           display_pieces: number
-          display_sqft: number
           low_stock: number
+          physical_sqft: number
           products: number
+          total_bags: number
+          total_boxes: number
           total_pieces: number
-          total_sqft: number
         }[]
       }
       create_damage_report: {
@@ -1263,6 +1277,13 @@ export type Database = {
         }
         Returns: Json
       }
+      unit_setup_label: {
+        Args: {
+          p_ppb: number
+          p_unit: Database["public"]["Enums"]["stock_unit"]
+        }
+        Returns: string
+      }
       update_slip: {
         Args: {
           p_customer_name?: string
@@ -1298,7 +1319,7 @@ export type Database = {
         | "rejected"
         | "cancelled"
         | "reversed"
-      stock_unit: "piece" | "sqft"
+      stock_unit: "piece" | "sqft" | "box" | "bag"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -1449,7 +1470,7 @@ export const Constants = {
         "cancelled",
         "reversed",
       ],
-      stock_unit: ["piece", "sqft"],
+      stock_unit: ["piece", "sqft", "box", "bag"],
     },
   },
 } as const

@@ -92,3 +92,20 @@ export function effectiveBoxSize(
   const piece = sqftPerPieceFromSize(sizeLabel);
   return piece ? { ...size, sqftPerPiece: piece, sqftFrom: "size" } : { ...size, sqftFrom: null };
 }
+
+/** Sq. Ft. covered by a stock quantity (information only): pieces use the box/piece area, whole boxes the box area. */
+export function sqftForStock(qty: number, p: BoxSize & { unit: string }): number | null {
+  if (p.unit === "piece") return sqftForPieces(qty, p);
+  if (p.unit === "box") return p.sqftPerBox ? round3(qty * p.sqftPerBox) : null;
+  if (p.unit === "sqft") return qty;
+  return null;
+}
+
+/** "Box + Piece · 1 box = 6 pcs = 15.5 sq ft", "Box only · 1 box = 12 sq ft", "Bag only", "Piece only". */
+export function describeUnitSetup(p: BoxSize & { unit: string }): string {
+  if (p.unit === "piece" && p.piecesPerBox) return `Box + Piece · ${describeBoxSize(p.piecesPerBox, p.sqftPerBox)}`;
+  if (p.unit === "piece") return "Piece only";
+  if (p.unit === "box") return p.sqftPerBox ? `Box only · 1 box = ${round3(p.sqftPerBox).toLocaleString("en-IN")} sq ft` : "Box only";
+  if (p.unit === "bag") return "Bag only";
+  return "Sq. Ft. (old)";
+}

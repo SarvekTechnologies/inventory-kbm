@@ -1,4 +1,9 @@
-import { normalizeText, UNIT_LABEL, type StockUnit } from "./inventory-upload";
+import { normalizeText } from "./inventory-upload";
+import { formatNumber, formatQty, UNIT_LABEL, type StockUnit, type UnitSetup } from "./units";
+
+/** Unit filter: the product's setup (Piece only, Box + Piece, Box only, Bag only). */
+export type UnitFilter = "" | Exclude<UnitSetup, "sqft">;
+const UNIT_FILTERS = ["piece", "box_piece", "box", "bag"];
 
 /**
  * Company-first inventory: shared types, filter parsing and the keyset
@@ -12,7 +17,7 @@ export interface ProductFilters {
   companyId: string;
   q: string;
   sizeId: string;
-  unit: "" | StockUnit;
+  unit: UnitFilter;
   lowOnly: boolean;
   /** Admins can browse products that are no longer sold. */
   status: "active" | "inactive";
@@ -42,7 +47,7 @@ export function productFiltersFromParams(params: URLSearchParams, allowInactive:
     companyId: isUuid(company) ? company : "",
     q: (params.get("q") ?? "").slice(0, 60),
     sizeId: isUuid(size) ? size : "",
-    unit: unit === "piece" || unit === "sqft" ? unit : "",
+    unit: UNIT_FILTERS.includes(unit ?? "") ? (unit as UnitFilter) : "",
     lowOnly: params.get("low") === "1",
     status: allowInactive && params.get("status") === "inactive" ? "inactive" : "active",
   };
@@ -87,15 +92,5 @@ export function afterCursorFilter(c: ProductCursor): string {
 
 // ── Display ──────────────────────────────────────────────────────────────
 
-/** 1234.5 → "1,234.5" (Indian grouping), at most 3 decimals. */
-export function formatNumber(n: number): string {
-  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 }).format(n);
-}
-
-export function formatQty(n: number, unit: StockUnit): string {
-  if (unit === "piece") return `${formatNumber(n)} ${n === 1 ? "piece" : "pieces"}`;
-  return `${formatNumber(n)} ${UNIT_LABEL.sqft}`;
-}
-
-export { UNIT_LABEL };
+export { formatNumber, formatQty, UNIT_LABEL };
 export type { StockUnit };

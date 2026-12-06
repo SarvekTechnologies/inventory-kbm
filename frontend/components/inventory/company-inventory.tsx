@@ -1,7 +1,8 @@
 "use client";
 
 import { showQty } from "@/frontend/components/products/stock-actions";
-import { describeBoxSize, effectiveBoxSize, sqftForPieces } from "@/shared/boxes";
+import { describeUnitSetup, effectiveBoxSize, sqftForStock } from "@/shared/boxes";
+import { SETUP_LABEL } from "@/shared/units";
 import { AlertTriangle, ArrowLeft, Building2, ChevronDown, Pencil, RefreshCw, Search, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -23,7 +24,6 @@ import {
   formatQty,
   productFiltersFromParams,
   productFiltersToParams,
-  UNIT_LABEL,
   type ProductFilters,
 } from "@/shared/catalog";
 import { normalizeText } from "@/shared/inventory-upload";
@@ -191,8 +191,11 @@ function ProductList({ area, filters, setFilters }: { area: Props["area"]; filte
           </Select>
           <Select aria-label="Unit" className="h-11" value={filters.unit} onChange={(e) => setFilters({ ...filters, unit: e.target.value as ProductFilters["unit"] })}>
             <option value="">All units</option>
-            <option value="piece">{UNIT_LABEL.piece}</option>
-            <option value="sqft">{UNIT_LABEL.sqft}</option>
+            {(["box_piece", "box", "piece", "bag"] as const).map((u) => (
+              <option key={u} value={u}>
+                {SETUP_LABEL[u]}
+              </option>
+            ))}
           </Select>
           <label className="flex h-11 cursor-pointer items-center gap-2 rounded-control border border-border px-3 text-sm">
             <input type="checkbox" className="size-5" checked={filters.lowOnly} onChange={(e) => setFilters({ ...filters, lowOnly: e.target.checked })} />
@@ -324,9 +327,9 @@ function ProductDetails({ product: p, area }: { product: ProductRow; area: Props
         </ul>
       )}
       <p className="text-sm text-muted">
-        {describeBoxSize(p.piecesPerBox, effectiveBoxSize(p, p.sizeLabel).sqftPerBox) ?? (p.unit === "sqft" && p.sqftPerPiece ? `${p.sqftPerPiece} Sq. Ft. per piece` : "Box size not set")}
+        {describeUnitSetup({ ...p, sqftPerBox: p.unit === "piece" ? effectiveBoxSize(p, p.sizeLabel).sqftPerBox : p.sqftPerBox })}
         {(() => {
-          const sq = p.unit === "piece" ? sqftForPieces(p.totalQty, effectiveBoxSize(p, p.sizeLabel)) : null;
+          const sq = sqftForStock(p.totalQty, p.unit === "piece" ? { ...effectiveBoxSize(p, p.sizeLabel), unit: p.unit } : p);
           return sq !== null ? ` · ${formatQty(sq, "sqft")} in godowns` : "";
         })()}
         {p.displayTotal > 0 ? ` · ${showQty(p.displayTotal, p)} on display` : ""}

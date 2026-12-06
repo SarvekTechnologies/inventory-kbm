@@ -56,7 +56,7 @@ export async function readTable(file: File): Promise<unknown[][]> {
   return rows;
 }
 
-/** A ready-to-fill Excel template with two example rows and short instructions. */
+/** A ready-to-fill Excel template with example rows (Box + Piece, Box, Piece, Bag) and short instructions. */
 export async function downloadTemplate(): Promise<void> {
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
@@ -64,8 +64,11 @@ export async function downloadTemplate(): Promise<void> {
   const headers = Object.values(TEMPLATE_HEADERS);
   sheet.addRow(headers);
   // Same order as TEMPLATE_HEADERS. Each tile has its own box size.
-  sheet.addRow(["Atom", "2x4", "AT101", 10, 3, UNIT_LABEL.piece, "Main Godown", 6, 15.5, 20, "Floor", null]);
-  sheet.addRow(["Atom", "2x2", "AT102", 25, 0, UNIT_LABEL.piece, "Main Godown", 4, 16, 20, "Floor", null]);
+  // Box + Piece (pieces per box given), Box only, Piece only, Bag.
+  sheet.addRow(["Atom", "2x4", "AT101", 10, 3, UNIT_LABEL.box, "Main Godown", 6, 15.5, 20, "Floor", null]);
+  sheet.addRow(["Atom", "2x2", "AT102", 25, null, UNIT_LABEL.box, "Main Godown", null, 16, 20, "Floor", null]);
+  sheet.addRow(["Atom", "1x1", "AT-TRIM", null, 40, UNIT_LABEL.piece, "Main Godown", null, null, 10, null, null]);
+  sheet.addRow(["Atom", "20kg", "ADHESIVE-20", null, 30, UNIT_LABEL.bag, "Main Godown", null, null, 5, null, null]);
   sheet.getRow(1).font = { bold: true };
   sheet.columns.forEach((col) => (col.width = 18));
   sheet.views = [{ state: "frozen", ySplit: 1 }];
@@ -76,16 +79,16 @@ export async function downloadTemplate(): Promise<void> {
     ["Company", "Company name as in the app, e.g. Atom. Leave empty to use the company chosen on screen."],
     ["Size", "e.g. 2x2 or 12x18. Leave empty to use the size chosen on screen."],
     ["Tile code", "Required. Each tile code only once per company."],
-    ["Boxes", "Full boxes to add now. The tile's saved conversion is used: total pieces = Boxes x pieces per box + Loose pieces."],
-    ["Loose pieces", "Extra pieces not in a full box (or Sq. Ft. if the unit is Sq. Ft.). Leave both empty to only add the tile."],
-    ["Unit", "Piece or Sq. Ft."],
+    ["Boxes", "Box items only: full boxes to add now. For Box + Piece items, total pieces = Boxes x pieces per box + Loose pieces."],
+    ["Loose pieces / Bags", "Piece items: number of pieces. Bag items: number of bags. Box + Piece items: extra pieces not in a full box. Box only items: leave empty."],
+    ["Unit", "Box, Piece or Bag. Existing items keep their own unit; the row must match it."],
     ["Godown", "Where the stock is kept. Leave empty to use the godown chosen on screen."],
-    ["Pieces per box", "Optional. Only for a tile that has no conversion yet (1 box = ? pieces). Saved tiles always use their own."],
-    ["Sq ft per box", "Optional. Area of one box as printed on it. Left empty, it is worked out from the size (e.g. 2x4 ft = 8 sq ft a piece)."],
+    ["Pieces per box", "Box only. Fill it to also count pieces for a NEW item (1 box = ? pieces). Leave empty for whole boxes only. Saved items always use their own."],
+    ["Sq ft per box", "Optional, Box only, for information. Area of one box as printed on it."],
     ["Low stock alert", "Optional. Warn when stock falls to this number."],
     ["Category", "Optional, e.g. Floor or Wall."],
     ["Sq ft per piece", "Optional, older column. Worked out from the box size when left empty."],
-    ["", "Only the first sheet is read. Delete the two example rows before uploading."],
+    ["", "Only the first sheet is read. Delete the example rows before uploading."],
   ].forEach((r) => help.addRow(r));
   help.getRow(1).font = { bold: true };
   help.getColumn(1).width = 18;

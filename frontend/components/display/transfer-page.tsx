@@ -16,7 +16,7 @@ import { locationLabel, useDisplayLocations, useTransferToDisplay } from "@/fron
 import { useProduct, useProductStock, type ProductRow } from "@/frontend/queries/inventory";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { productImageUrl } from "@/frontend/queries/product-photos";
-import { UNIT_LABEL } from "@/shared/catalog";
+import { quantityLabel } from "@/shared/units";
 
 /** Admin: take pieces out of a godown and put them on display. */
 export function TransferToDisplayPage() {
@@ -124,7 +124,7 @@ function TransferForm({ productId, onChangeTile }: { productId: string; onChange
           )}
           <Field
             id="td-qty"
-            label={p.unit === "piece" ? "Pieces to transfer" : `Quantity (${UNIT_LABEL.sqft})`}
+            label={`${quantityLabel(p.unit)} to transfer`}
             hint={p.piecesPerBox ? `1 box = ${p.piecesPerBox} pieces. Any number works, e.g. 1, 2 or 3.` : undefined}
           >
             <Input id="td-qty" className="h-12 text-base" inputMode="decimal" autoComplete="off" value={qtyText_} onChange={(e) => setQtyText(e.target.value)} />

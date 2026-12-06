@@ -25,9 +25,8 @@ import {
   productKey,
   rowsFromTable,
   summarize,
-  UNIT_LABEL,
   type CheckedRow,
-  type StockUnit,
+  type EntryUnit,
   type UploadRow,
 } from "@/shared/inventory-upload";
 
@@ -38,7 +37,10 @@ interface Settings {
   companyId: string;
   sizeId: string;
   godownId: string;
-  unit: StockUnit;
+  /** Piece, Box or Bag for every typed row (a file's Unit column wins). */
+  unit: EntryUnit;
+  /** Box only: also count pieces (1 box = N pieces). Off unless the admin ticks it. */
+  withPieces: boolean;
   lowStock: string;
   onExisting: "skip" | "add_stock";
   createMissing: boolean;
@@ -65,7 +67,8 @@ export function AddInventory() {
     companyId: "",
     sizeId: "",
     godownId: "",
-    unit: "piece",
+    unit: "box",
+    withPieces: false,
     lowStock: "",
     onExisting: "skip",
     createMissing: false,
@@ -110,16 +113,19 @@ export function AddInventory() {
       if (!sizeLabel) found.push("Choose a size.");
       const filled = typeRows.filter((r) => !isBlankTypeRow(r));
       if (!filled.length) found.push("Type at least one tile code.");
+      const box = settings.unit === "box";
+      const pieces = box && settings.withPieces;
       rows = filled.map((r, i) => ({
         row: i + 1,
         company: companyName,
         size: sizeLabel,
         tileCode: r.tileCode,
-        boxes: parseQuantity(r.boxes),
-        quantity: parseQuantity(r.quantity),
-        piecesPerBox: parseQuantity(r.piecesPerBox),
-        sqftPerBox: parseQuantity(r.sqftPerBox),
+        boxes: box ? parseQuantity(r.boxes) : null,
+        quantity: box && !pieces ? null : parseQuantity(r.quantity),
+        piecesPerBox: pieces ? parseQuantity(r.piecesPerBox) : null,
+        sqftPerBox: box ? parseQuantity(r.sqftPerBox) : null,
         unit: settings.unit,
+        wantPieces: pieces,
         godown: godownName,
         lowStock,
       }));
@@ -409,16 +415,33 @@ export function AddInventory() {
               ))}
             </Select>
           </Field>
-          <ChoiceButtons<StockUnit>
-            name="unit"
-            label={mode === "type" ? "Unit (for every row)" : "Unit"}
-            value={settings.unit}
-            onChange={(unit) => set({ unit })}
-            options={[
-              { value: "piece", label: UNIT_LABEL.piece },
-              { value: "sqft", label: UNIT_LABEL.sqft },
-            ]}
-          />
+          <div className="flex flex-col gap-2">
+            <ChoiceButtons<EntryUnit>
+              name="unit"
+              label={mode === "type" ? "Unit (for every row)" : "Unit (when the file has no Unit column)"}
+              value={settings.unit}
+              onChange={(unit) => set({ unit })}
+              options={[
+                { value: "box", label: "Box" },
+                { value: "piece", label: "Piece" },
+                { value: "bag", label: "Bag" },
+              ]}
+            />
+            {mode === "type" && settings.unit === "box" && (
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4"
+                  checked={settings.withPieces}
+                  onChange={(e) => set({ withPieces: e.target.checked })}
+                />
+                <span>
+                  Also count pieces (1 box = N pieces)
+                  <span className="block text-xs text-muted">Leave unticked for whole boxes only.</span>
+                </span>
+              </label>
+            )}
+          </div>
           <Field id="lowStock" label="Low-stock alert (optional)" hint="Warn when stock falls to this number">
             <Input
               id="lowStock"
@@ -447,13 +470,14 @@ export function AddInventory() {
           <CardTitle>{mode === "type" ? "2. Type tile codes and quantities" : "2. Choose the file"}</CardTitle>
           {mode === "file" && (
             <CardDescription>
-              Excel (.xlsx) or CSV. The first row must be the column names, e.g. Tile code, Boxes, Loose pieces. Each tile&apos;s saved conversion is used automatically.
+              Excel (.xlsx) or CSV. The first row must be the column names, e.g. Tile code, Unit, Boxes, Loose pieces / Bags. Unit is Piece, Box or
+              Bag. A new Box item with &ldquo;Pieces per box&rdquo; also counts pieces; without it, it is Box only. Existing items keep their own unit.
             </CardDescription>
           )}
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           {mode === "type" ? (
-            <TypeInRows rows={typeRows} onChange={setTypeRows} unit={settings.unit} saved={savedFor} lastUsed={lastUsed} />
+            <TypeInRows rows={typeRows} onChange={setTypeRows} unit={settings.unit} withPieces={settings.withPieces} saved={savedFor} lastUsed={lastUsed} />
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-2">

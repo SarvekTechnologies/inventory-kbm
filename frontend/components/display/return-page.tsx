@@ -14,7 +14,7 @@ import { cn } from "@/frontend/lib/cn";
 import { locationLabel, useDisplayAtLocation, useDisplayLocations, useReturnFromDisplay } from "@/frontend/queries/display";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { productImageUrl } from "@/frontend/queries/product-photos";
-import { UNIT_LABEL } from "@/shared/catalog";
+import { quantityLabel } from "@/shared/units";
 
 /** Admin: bring displayed pieces back to a godown. */
 export function ReturnFromDisplayPage() {
@@ -128,7 +128,7 @@ export function ReturnFromDisplayPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field
                   id="rd-qty"
-                  label={tile.unit === "piece" ? "Pieces to return" : `Quantity (${UNIT_LABEL.sqft})`}
+                  label={`${quantityLabel(tile.unit)} to return`}
                   hint={`On display here: ${qtyText(tile.qty, tile)}`}
                 >
                   <Input id="rd-qty" className="h-12 text-base" inputMode="decimal" autoComplete="off" value={qtyText_} onChange={(e) => setQtyText(e.target.value)} />

@@ -4,7 +4,6 @@ import { ArrowLeft, MonitorUp, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ChoiceButtons } from "@/frontend/components/inventory-add/choice-buttons";
 import { ProductPhotos } from "@/frontend/components/products/product-photos";
 import { UnitConversionCard } from "@/frontend/components/products/unit-conversion";
 import { ACTION_LABEL, showQty, StockActionForm, type StockAction } from "@/frontend/components/products/stock-actions";
@@ -21,9 +20,10 @@ import { locationLabel, useProductDisplay } from "@/frontend/queries/display";
 import { useProduct, useProductStock, type ProductRow } from "@/frontend/queries/inventory";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { MOVEMENT_LABEL, useDeleteProduct, useProductMovements, useUpdateProduct } from "@/frontend/queries/stock";
-import { describeBoxSize, effectiveBoxSize, sqftForPieces } from "@/shared/boxes";
-import { formatNumber, formatQty, UNIT_LABEL, type StockUnit } from "@/shared/catalog";
+import { describeUnitSetup, effectiveBoxSize, sqftForStock } from "@/shared/boxes";
+import { formatNumber, formatQty } from "@/shared/catalog";
 import { parseQuantity } from "@/shared/inventory-upload";
+import { quantityLabel } from "@/shared/units";
 
 /** Admin: one product — details, photo, stock per godown, stock actions, history. */
 export function ProductPage({ id }: { id: string }) {
@@ -80,16 +80,13 @@ function ProductView({ product: p }: { product: ProductRow }) {
             <div>
               <p className="text-sm text-muted">Available in godowns (for slips)</p>
               <p className="text-3xl font-semibold tabular-nums">{showQty(p.totalQty, p)}</p>
-              {p.unit === "piece" && (
-                <p className="text-muted">
-                  {p.piecesPerBox ? `${formatQty(p.totalQty, "piece")}` : ""}
-                  {(() => {
-                    const sq = sqftForPieces(p.totalQty, effectiveBoxSize(p, p.sizeLabel));
-                    return sq !== null ? `${p.piecesPerBox ? " · " : ""}${formatQty(sq, "sqft")}` : "";
-                  })()}
-                </p>
-              )}
-              <p className="text-sm text-muted">{describeBoxSize(p.piecesPerBox, effectiveBoxSize(p, p.sizeLabel).sqftPerBox) ?? "No box conversion yet (see Unit conversion)."}</p>
+              {(() => {
+                const size = p.unit === "piece" && p.piecesPerBox ? { ...effectiveBoxSize(p, p.sizeLabel), unit: p.unit } : p;
+                const sq = sqftForStock(p.totalQty, size);
+                const parts = [p.unit === "piece" && p.piecesPerBox ? formatQty(p.totalQty, "piece") : null, sq !== null ? `${formatNumber(sq)} sq ft` : null];
+                return parts.some(Boolean) ? <p className="text-muted">{parts.filter(Boolean).join(" · ")}</p> : null;
+              })()}
+              <p className="text-sm text-muted">{describeUnitSetup(p.unit === "piece" ? { ...effectiveBoxSize(p, p.sizeLabel), unit: p.unit } : p)}</p>
             </div>
             {stock.isPending ? (
               <Skeleton className="h-16" />
@@ -134,7 +131,7 @@ function ProductView({ product: p }: { product: ProductRow }) {
         </Card>
 
         <div className="flex flex-col gap-5">
-          <UnitConversionCard key={`${p.piecesPerBox}-${p.sqftPerBox}`} product={p} />
+          <UnitConversionCard key={`${p.unit}-${p.piecesPerBox}-${p.sqftPerBox}`} product={p} />
           <DetailsCard product={p} />
         </div>
       </div>
@@ -156,8 +153,6 @@ function DetailsCard({ product: p }: { product: ProductRow }) {
   const [companyId, setCompanyId] = useState(p.companyId);
   const [sizeId, setSizeId] = useState(p.sizeId);
   const [categoryId, setCategoryId] = useState(p.categoryId ?? "");
-  const [unit, setUnit] = useState<StockUnit>(p.unit);
-  const [spp, setSpp] = useState(p.sqftPerPiece === null ? "" : String(p.sqftPerPiece));
   const [threshold, setThreshold] = useState(String(p.lowStockThreshold));
   const [active, setActive] = useState(p.active);
   const [error, setError] = useState<string | null>(null);
@@ -168,8 +163,6 @@ function DetailsCard({ product: p }: { product: ProductRow }) {
     if (!tileCode.trim()) return setError("Enter the tile code.");
     const low = parseQuantity(threshold);
     if (low === null || Number.isNaN(low) || low < 0) return setError("Low-stock alert must be 0 or more.");
-    const sppNum = spp.trim() ? parseQuantity(spp) : null;
-    if (sppNum !== null && (Number.isNaN(sppNum) || sppNum <= 0)) return setError("Sq. Ft. per piece must be more than 0.");
 
     try {
       await update.mutateAsync({
@@ -179,9 +172,6 @@ function DetailsCard({ product: p }: { product: ProductRow }) {
           company_id: companyId,
           size_id: sizeId,
           category_id: categoryId || null,
-          stock_unit: unit,
-          // With a box conversion, the per-piece area follows it (see Unit conversion).
-          ...(p.piecesPerBox ? {} : { sqft_per_piece: unit === "sqft" ? sppNum : p.sqftPerPiece }),
           low_stock_threshold: low,
           active,
         },
@@ -235,26 +225,10 @@ function DetailsCard({ product: p }: { product: ProductRow }) {
                 ))}
               </Select>
             </Field>
-            <Field id="pd-low" label={`Low-stock alert (${UNIT_LABEL[unit]})`}>
+            <Field id="pd-low" label={`Low-stock alert (${p.unit === "piece" && p.piecesPerBox ? "pieces" : quantityLabel(p.unit).toLowerCase()})`}>
               <Input id="pd-low" className="h-12 text-base" inputMode="decimal" value={threshold} onChange={(e) => setThreshold(e.target.value)} />
             </Field>
           </div>
-          <ChoiceButtons<StockUnit>
-            label="Stock is counted in"
-            name="pd-unit"
-            value={unit}
-            onChange={setUnit}
-            options={[
-              { value: "piece", label: UNIT_LABEL.piece },
-              { value: "sqft", label: UNIT_LABEL.sqft },
-            ]}
-          />
-          {unit !== p.unit && p.totalQty !== 0 && <p className="text-sm text-warning">The unit can only be changed while the stock is 0.</p>}
-          {unit === "sqft" && !p.piecesPerBox && (
-            <Field id="pd-spp" label="Sq. Ft. per piece (optional)" hint="Lets slips use pieces for this tile.">
-              <Input id="pd-spp" className="h-12 text-base" inputMode="decimal" value={spp} onChange={(e) => setSpp(e.target.value)} />
-            </Field>
-          )}
           <label className="flex items-center gap-3 text-base">
             <input type="checkbox" className="size-5" checked={active} onChange={(e) => setActive(e.target.checked)} />
             Still sold (uncheck to hide it from staff)

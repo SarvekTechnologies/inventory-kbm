@@ -125,7 +125,9 @@ export async function fetchProductPage(f: ProductFilters, cursor: ProductCursor 
     .eq("active", f.status === "active");
   if (f.companyId) q = q.eq("company_id", f.companyId);
   if (f.sizeId) q = q.eq("size_id", f.sizeId);
-  if (f.unit) q = q.eq("stock_unit", f.unit);
+  if (f.unit === "piece") q = q.eq("stock_unit", "piece").is("pieces_per_box", null);
+  else if (f.unit === "box_piece") q = q.eq("stock_unit", "piece").not("pieces_per_box", "is", null);
+  else if (f.unit) q = q.eq("stock_unit", f.unit);
   if (f.lowOnly) q = q.eq("is_low_stock", true);
   const term = searchTerm(f.q);
   if (term) q = q.ilike("tile_code_norm", likeContains(term));

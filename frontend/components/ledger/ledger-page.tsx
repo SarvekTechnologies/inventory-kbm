@@ -14,7 +14,8 @@ import { cn } from "@/frontend/lib/cn";
 import { EMPTY_LEDGER_FILTERS, useLedger, type LedgerFilters } from "@/frontend/queries/ledger";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { MOVEMENT_LABEL, type Movement } from "@/frontend/queries/stock";
-import { formatNumber, UNIT_LABEL } from "@/shared/catalog";
+import { formatNumber } from "@/shared/catalog";
+import { unitWord } from "@/shared/units";
 
 /** Every stock change, newest first. Entries can't be edited or deleted. */
 export function LedgerPage() {
@@ -104,7 +105,7 @@ export function LedgerPage() {
                   </td>
                   <td className={cn("p-3 text-right font-semibold tabular-nums", m.qtyChange < 0 ? "text-danger" : "text-success")}>
                     {m.qtyChange > 0 ? "+" : ""}
-                    {formatNumber(m.qtyChange)} {UNIT_LABEL[m.unit]}
+                    {formatNumber(m.qtyChange)} {unitWord(m.unit, Math.abs(m.qtyChange))}
                   </td>
                   <td className="p-3 text-right tabular-nums">{formatNumber(m.qtyAfter)}</td>
                   <td className="p-3 text-sm text-muted">

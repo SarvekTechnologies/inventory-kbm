@@ -1,8 +1,9 @@
 "use client";
 
 import { fetchProductPage } from "@/frontend/queries/inventory";
-import { effectiveBoxSize, splitBoxes, sqftForPieces } from "@/shared/boxes";
-import { EMPTY_PRODUCT_FILTERS, UNIT_LABEL, type ProductFilters } from "@/shared/catalog";
+import { effectiveBoxSize, splitBoxes, sqftForStock } from "@/shared/boxes";
+import { EMPTY_PRODUCT_FILTERS, type ProductFilters } from "@/shared/catalog";
+import { SETUP_LABEL, unitSetup, unitWord } from "@/shared/units";
 
 /** Upper bound for one export; larger catalogues should filter by company. */
 export const EXPORT_MAX_ROWS = 20_000;
@@ -21,7 +22,8 @@ export async function exportInventory(filters: Partial<ProductFilters> = {}, onP
     { header: "Tile code", key: "code", width: 18 },
     { header: "Size", key: "size", width: 10 },
     { header: "Category", key: "category", width: 16 },
-    { header: "Unit", key: "unit", width: 9 },
+    { header: "Unit", key: "unit", width: 12 },
+    { header: "Counted in", key: "countedIn", width: 11 },
     { header: "In godowns", key: "qty", width: 12 },
     { header: "Damaged", key: "damaged", width: 10 },
     { header: "On display", key: "display", width: 11 },
@@ -30,7 +32,7 @@ export async function exportInventory(filters: Partial<ProductFilters> = {}, onP
     { header: "Sq ft per box", key: "spb", width: 13 },
     { header: "Boxes", key: "boxes", width: 10 },
     { header: "Loose pieces", key: "loose", width: 12 },
-    { header: "Sq ft", key: "sqft", width: 12 },
+    { header: "Sq ft (info)", key: "sqft", width: 12 },
     { header: "Low-stock alert", key: "low", width: 15 },
     { header: "Low stock?", key: "isLow", width: 11 },
   ];
@@ -50,12 +52,14 @@ export async function exportInventory(filters: Partial<ProductFilters> = {}, onP
         spb: p.sqftPerBox ?? "",
         boxes: split ? split.boxes : "",
         loose: split ? split.loose : "",
-        sqft: p.unit === "sqft" ? p.totalQty : (sqftForPieces(p.totalQty, effectiveBoxSize(p, p.sizeLabel)) ?? ""),
+        sqft: sqftForStock(p.totalQty, p.unit === "piece" && p.piecesPerBox ? { ...effectiveBoxSize(p, p.sizeLabel), unit: p.unit } : p) ?? "",
         company: p.companyName,
         code: p.tileCode,
         size: p.sizeLabel,
         category: p.categoryName ?? "",
-        unit: UNIT_LABEL[p.unit],
+        unit: SETUP_LABEL[unitSetup(p)],
+        // The stock numbers below are in this unit.
+        countedIn: unitWord(p.unit, 2),
         qty: p.totalQty,
         damaged: p.damagedTotal,
         display: p.displayTotal,

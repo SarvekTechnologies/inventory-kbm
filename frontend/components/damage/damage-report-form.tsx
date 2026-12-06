@@ -18,7 +18,7 @@ import { useProductStock, type ProductRow } from "@/frontend/queries/inventory";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { productImageUrl } from "@/frontend/queries/product-photos";
 import { effectiveBoxSize } from "@/shared/boxes";
-import { UNIT_LABEL } from "@/shared/catalog";
+import { quantityLabel } from "@/shared/units";
 import { MAX_DAMAGE_PHOTOS } from "@/shared/slips";
 
 /**
@@ -116,7 +116,7 @@ export function DamageReportForm({ area, onDone }: { area: "admin" | "staff"; on
           {boxed && size ? (
             <BoxQtyInput id="dm-qty" label="Damaged quantity" value={boxQty} onChange={setBoxQty} size={{ ...size, piecesPerBox: tile.piecesPerBox! }} />
           ) : (
-            <Field id="dm-qty" label={tile.unit === "piece" ? "Damaged pieces" : `Damaged quantity (${UNIT_LABEL.sqft})`}>
+            <Field id="dm-qty" label={`Damaged ${quantityLabel(tile.unit).toLowerCase()}`}>
               <Input id="dm-qty" className="h-12 text-base" inputMode="decimal" autoComplete="off" value={qtyText_} onChange={(e) => setQtyText(e.target.value)} />
             </Field>
           )}

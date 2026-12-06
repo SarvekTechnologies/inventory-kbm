@@ -13,11 +13,11 @@ const ID = "3f2b8c1e-1d2a-4c5b-9e8f-0a1b2c3d4e5f";
 
 describe("product filters in the URL", () => {
   it("round-trips valid filters", () => {
-    const f = { ...EMPTY_PRODUCT_FILTERS, companyId: ID, q: "abc", sizeId: ID, unit: "sqft" as const, lowOnly: true };
+    const f = { ...EMPTY_PRODUCT_FILTERS, companyId: ID, q: "abc", sizeId: ID, unit: "box_piece" as const, lowOnly: true };
     expect(productFiltersFromParams(productFiltersToParams(f), false)).toEqual(f);
   });
   it("drops invalid ids and units", () => {
-    const f = productFiltersFromParams(new URLSearchParams("company=1;drop&size=x&unit=box&low=yes"), false);
+    const f = productFiltersFromParams(new URLSearchParams("company=1;drop&size=x&unit=sqft&low=yes"), false);
     expect(f).toEqual(EMPTY_PRODUCT_FILTERS);
   });
   it("only admins can ask for products no longer sold", () => {

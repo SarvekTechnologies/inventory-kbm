@@ -58,15 +58,20 @@ export interface CompanySummary {
   companyName: string;
   products: number;
   lowStock: number;
-  /** In godowns. */
+  /** Piece and Box + Piece products: good stock in godowns, on display, damaged (pieces). */
   totalPieces: number;
-  totalSqft: number;
-  /** In display areas. */
   displayPieces: number;
-  displaySqft: number;
-  /** Damaged, kept apart in the godowns. */
   damagedPieces: number;
-  damagedSqft: number;
+  /** Box only products (whole boxes). */
+  totalBoxes: number;
+  displayBoxes: number;
+  damagedBoxes: number;
+  /** Bag products. */
+  totalBags: number;
+  displayBags: number;
+  damagedBags: number;
+  /** Area of all of it, from each product's box size (information only). */
+  physicalSqft: number;
 }
 
 export function useCompanySummary() {
@@ -80,11 +85,15 @@ export function useCompanySummary() {
         products: Number(r.products),
         lowStock: Number(r.low_stock),
         totalPieces: Number(r.total_pieces),
-        totalSqft: Number(r.total_sqft),
         displayPieces: Number(r.display_pieces),
-        displaySqft: Number(r.display_sqft),
         damagedPieces: Number(r.damaged_pieces),
-        damagedSqft: Number(r.damaged_sqft),
+        totalBoxes: Number(r.total_boxes),
+        displayBoxes: Number(r.display_boxes),
+        damagedBoxes: Number(r.damaged_boxes),
+        totalBags: Number(r.total_bags),
+        displayBags: Number(r.display_bags),
+        damagedBags: Number(r.damaged_bags),
+        physicalSqft: Number(r.physical_sqft),
       })),
   });
 }

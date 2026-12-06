@@ -5,7 +5,8 @@ import { useMemo, useState } from "react";
 import { Badge } from "@/frontend/components/ui/badge";
 import { cn } from "@/frontend/lib/cn";
 import { describeBoxSize } from "@/shared/boxes";
-import { UNIT_LABEL, type CheckedRow, type CheckSummary, type RowStatus } from "@/shared/inventory-upload";
+import { type CheckedRow, type CheckSummary, type RowStatus } from "@/shared/inventory-upload";
+import { formatQty, SETUP_LABEL } from "@/shared/units";
 
 const num = (n: number | null | undefined) => (n === null || n === undefined || Number.isNaN(n) ? "—" : n.toLocaleString("en-IN"));
 
@@ -62,11 +63,12 @@ export function PreviewTable({ rows }: { rows: CheckedRow[] }) {
               <th className="px-3 py-2 font-medium">Tile code</th>
               <th className="px-3 py-2 font-medium">Company</th>
               <th className="px-3 py-2 font-medium">Size</th>
+              <th className="px-3 py-2 font-medium">Unit</th>
               <th className="px-3 py-2 text-right font-medium">Boxes</th>
-              <th className="px-3 py-2 text-right font-medium">Loose</th>
+              <th className="px-3 py-2 text-right font-medium">Pieces / Bags</th>
               <th className="px-3 py-2 font-medium">Box size</th>
-              <th className="px-3 py-2 text-right font-medium">Total pieces</th>
-              <th className="px-3 py-2 text-right font-medium">Sq. Ft.</th>
+              <th className="px-3 py-2 text-right font-medium">Stock to add</th>
+              <th className="px-3 py-2 text-right font-medium">Sq. Ft. (info)</th>
               <th className="px-3 py-2 font-medium">Result</th>
             </tr>
           </thead>
@@ -79,17 +81,22 @@ export function PreviewTable({ rows }: { rows: CheckedRow[] }) {
                   <td className="px-3 py-2 font-medium">{r.tileCode || "—"}</td>
                   <td className="px-3 py-2">{r.company || "—"}</td>
                   <td className="px-3 py-2">{r.size || "—"}</td>
+                  <td className="px-3 py-2 text-xs whitespace-nowrap">
+                    {r.calc.setup ? SETUP_LABEL[r.calc.setup] : "—"}
+                    {r.calc.setup && r.status !== "new" && <span className="block text-muted">saved on item</span>}
+                  </td>
                   <td className="tabular px-3 py-2 text-right">{num(r.boxes)}</td>
                   <td className="tabular px-3 py-2 text-right whitespace-nowrap">
-                    {r.quantity === null || Number.isNaN(r.quantity) ? "—" : `${num(r.quantity)} ${r.unit === "sqft" ? UNIT_LABEL.sqft : r.quantity === 1 ? "pc" : "pcs"}`}
+                    {r.quantity === null || Number.isNaN(r.quantity) ? "—" : formatQty(r.quantity, r.unit === "bag" ? "bag" : "piece")}
                   </td>
                   <td className="px-3 py-2 text-xs whitespace-nowrap">
-                    {describeBoxSize(r.calc.piecesPerBox, r.calc.sqftPerBox) ?? <span className="text-muted">Not set</span>}
+                    {describeBoxSize(r.calc.piecesPerBox, r.calc.sqftPerBox) ??
+                      (r.calc.setup === "box" && r.calc.sqftPerBox ? `1 box = ${num(r.calc.sqftPerBox)} sq ft` : <span className="text-muted">—</span>)}
                     {r.calc.boxSizeFrom === "saved" && <span className="block text-muted">saved on tile</span>}
                     {r.calc.boxSizeFrom === "file" && <span className="block text-muted">from this row</span>}
                     {r.calc.sqftFrom === "size" && r.calc.piecesPerBox && <span className="block text-muted">sq ft from size {r.size}</span>}
                     {r.calc.differs !== null && <span className="block text-warning">row says {r.calc.differs} per box</span>}
-                    {r.calc.productId && (
+                    {r.calc.productId && r.calc.setup === "box_piece" && (
                       <a
                         href={`/admin/products/${r.calc.productId}`}
                         target="_blank"
@@ -100,7 +107,9 @@ export function PreviewTable({ rows }: { rows: CheckedRow[] }) {
                       </a>
                     )}
                   </td>
-                  <td className="tabular px-3 py-2 text-right font-semibold">{r.unit === "sqft" ? "—" : num(r.calc.pieces)}</td>
+                  <td className="tabular px-3 py-2 text-right font-semibold whitespace-nowrap">
+                    {r.calc.total === null || !r.calc.stockUnit ? "—" : formatQty(r.calc.total, r.calc.stockUnit)}
+                  </td>
                   <td className="tabular px-3 py-2 text-right">{num(r.calc.sqft)}</td>
                   <td className="px-3 py-2">
                     <Badge tone={s.tone}>

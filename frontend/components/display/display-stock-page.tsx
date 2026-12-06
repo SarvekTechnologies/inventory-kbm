@@ -33,7 +33,12 @@ export function DisplayStockPage() {
   const rows = stock.data?.pages.flatMap((p) => p.rows) ?? [];
   const set = (patch: Partial<DisplayStockFilters>) => setFilters((f) => ({ ...f, ...patch }));
   const filtered = JSON.stringify(filters) !== JSON.stringify(EMPTY_DISPLAY_FILTERS);
-  const pieces = rows.filter((r) => r.unit === "piece").reduce((n, r) => n + r.qty, 0);
+  const sum = (u: string) => rows.filter((r) => r.unit === u).reduce((n, r) => n + r.qty, 0);
+  const onShow = [
+    [sum("piece"), "piece", "pieces"],
+    [sum("box"), "box", "boxes"],
+    [sum("bag"), "bag", "bags"],
+  ] as const;
 
   return (
     <div className="flex flex-col gap-4">
@@ -107,7 +112,7 @@ export function DisplayStockPage() {
         <>
           <p className="text-sm text-muted">
             {rows.length} line{rows.length === 1 ? "" : "s"}
-            {pieces > 0 ? ` · ${pieces.toLocaleString("en-IN")} pieces on display` : ""}
+            {onShow.map(([n, one, many]) => (n > 0 ? ` · ${n.toLocaleString("en-IN")} ${n === 1 ? one : many} on display` : ""))}
             {stock.hasNextPage ? " (more below)" : ""}
           </p>
           <Card className="overflow-x-auto">

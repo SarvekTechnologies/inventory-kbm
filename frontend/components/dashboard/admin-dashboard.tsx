@@ -177,6 +177,25 @@ function LowStock() {
   );
 }
 
+/** "1,200 pcs", "40 boxes", "12 bags" — one line per unit that has stock; "0" when none. */
+function UnitTotals({ pieces, boxes, bags }: { pieces: number; boxes: number; bags: number }) {
+  const parts = [
+    pieces ? `${formatNumber(pieces)} pcs` : null,
+    boxes ? `${formatNumber(boxes)} ${boxes === 1 ? "box" : "boxes"}` : null,
+    bags ? `${formatNumber(bags)} ${bags === 1 ? "bag" : "bags"}` : null,
+  ].filter(Boolean);
+  if (!parts.length) return <>0</>;
+  return (
+    <>
+      {parts.map((p) => (
+        <span key={p} className="block whitespace-nowrap">
+          {p}
+        </span>
+      ))}
+    </>
+  );
+}
+
 export function CompanyTable() {
   const summary = useCompanySummary();
   return (
@@ -198,11 +217,11 @@ export function CompanyTable() {
                 <th className="py-2 pr-3 font-medium">Company</th>
                 <th className="py-2 pr-3 text-right font-medium">Tiles</th>
                 <th className="py-2 pr-3 text-right font-medium">Low stock</th>
-                <th className="py-2 pr-3 text-right font-medium">Pieces in godowns</th>
+                <th className="py-2 pr-3 text-right font-medium">In godowns</th>
                 <th className="py-2 pr-3 text-right font-medium">Damaged</th>
                 <th className="py-2 pr-3 text-right font-medium">On display</th>
-                <th className="py-2 pr-3 text-right font-medium">Total pieces</th>
-                <th className="py-2 text-right font-medium">Sq. Ft. (total)</th>
+                <th className="py-2 pr-3 text-right font-medium">Total</th>
+                <th className="py-2 text-right font-medium">Sq. Ft. (info)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -215,11 +234,23 @@ export function CompanyTable() {
                   </td>
                   <td className="py-2.5 pr-3 text-right tabular-nums">{formatNumber(r.products)}</td>
                   <td className={cn("py-2.5 pr-3 text-right tabular-nums", r.lowStock > 0 && "font-semibold text-warning")}>{formatNumber(r.lowStock)}</td>
-                  <td className="py-2.5 pr-3 text-right tabular-nums">{formatNumber(r.totalPieces)}</td>
-                  <td className={cn("py-2.5 pr-3 text-right tabular-nums", r.damagedPieces > 0 && "font-semibold text-danger")}>{formatNumber(r.damagedPieces)}</td>
-                  <td className="py-2.5 pr-3 text-right tabular-nums">{formatNumber(r.displayPieces)}</td>
-                  <td className="py-2.5 pr-3 text-right font-semibold tabular-nums">{formatNumber(r.totalPieces + r.damagedPieces + r.displayPieces)}</td>
-                  <td className="py-2.5 text-right tabular-nums">{formatNumber(r.totalSqft + r.damagedSqft + r.displaySqft)}</td>
+                  <td className="py-2.5 pr-3 text-right tabular-nums">
+                    <UnitTotals pieces={r.totalPieces} boxes={r.totalBoxes} bags={r.totalBags} />
+                  </td>
+                  <td className={cn("py-2.5 pr-3 text-right tabular-nums", r.damagedPieces + r.damagedBoxes + r.damagedBags > 0 && "font-semibold text-danger")}>
+                    <UnitTotals pieces={r.damagedPieces} boxes={r.damagedBoxes} bags={r.damagedBags} />
+                  </td>
+                  <td className="py-2.5 pr-3 text-right tabular-nums">
+                    <UnitTotals pieces={r.displayPieces} boxes={r.displayBoxes} bags={r.displayBags} />
+                  </td>
+                  <td className="py-2.5 pr-3 text-right font-semibold tabular-nums">
+                    <UnitTotals
+                      pieces={r.totalPieces + r.damagedPieces + r.displayPieces}
+                      boxes={r.totalBoxes + r.damagedBoxes + r.displayBoxes}
+                      bags={r.totalBags + r.damagedBags + r.displayBags}
+                    />
+                  </td>
+                  <td className="py-2.5 text-right text-muted tabular-nums">{r.physicalSqft ? formatNumber(r.physicalSqft) : "—"}</td>
                 </tr>
               ))}
             </tbody>
