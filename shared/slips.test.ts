@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attachmentKind, checkSlipLines, isShortageList, normalizeVehicle, type SlipLineDraft } from "./slips";
+import { attachmentKind, checkSlipLines, deductionSummary, isShortageList, normalizeVehicle, type SlipLineDraft } from "./slips";
 
 function line(patch: Partial<SlipLineDraft> = {}): SlipLineDraft {
   return {
@@ -81,5 +81,28 @@ describe("helpers", () => {
   it("recognises the shortage list from finalize", () => {
     expect(isShortageList([{ tile_code: "A1", needed: 5 }])).toBe(true);
     expect(isShortageList({})).toBe(false);
+  });
+});
+
+describe("deductionSummary", () => {
+  const base = { tileCode: "T1", godownName: "Main", stockUnit: "piece" as const, sqftPerPiece: 2, piecesPerBox: 4 };
+  it("adds up lines for the same tile and godown and subtracts display", () => {
+    const rows = deductionSummary(
+      [
+        { ...base, productId: "p", godownId: "g", qty: 5, unit: "piece" },
+        { ...base, productId: "p", godownId: "g", qty: 6, unit: "sqft" },
+      ],
+      [{ productId: "p", godownId: "g", qty: 20, displayQty: 2 }],
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ take: 8, available: 18, after: 10, short: false });
+  });
+  it("flags a shortage and treats a missing stock row as zero", () => {
+    const rows = deductionSummary([{ ...base, productId: "p", godownId: "g2", qty: 3, unit: "piece" }], []);
+    expect(rows[0]).toMatchObject({ take: 3, available: 0, after: -3, short: true });
+  });
+  it("can't convert without a size", () => {
+    const rows = deductionSummary([{ ...base, sqftPerPiece: null, productId: "p", godownId: "g", qty: 3, unit: "sqft" }], []);
+    expect(rows[0]).toMatchObject({ take: null, after: null, short: false });
   });
 });

@@ -18,6 +18,8 @@ export const PERMISSIONS = {
   "stock.adjust": ["admin"],
   "stock.transfer": ["admin"],
   "ledger.read": ["admin"],
+  "damage.report": ["admin", "staff"],
+  "damage.manage": ["admin"],
 
   // Loading slips
   "slips.create": ["admin", "staff"],

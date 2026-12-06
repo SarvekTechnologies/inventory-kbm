@@ -180,7 +180,7 @@ function TransferForm({ productId, onChangeTile }: { productId: string; onChange
 export function TileSummary({ product: p, onChange }: { product: ProductRow; onChange: () => void }) {
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <ProductThumb src={productImageUrl(p.imagePath)} alt="" className="size-16" />
+      <ProductThumb src={productImageUrl(p.imagePath)} alt="" className="size-16" zoomSrc={productImageUrl(p.imagePath, "full")} zoomCaption={p.tileCode} />
       <div className="min-w-0 flex-1">
         <p className="text-lg font-semibold">{p.tileCode}</p>
         <p className="text-sm text-muted">

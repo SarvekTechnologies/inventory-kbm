@@ -235,4 +235,6 @@ export const MOVEMENT_LABEL: Record<Movement["kind"], string> = {
   import: "Added (Add products & stock)",
   to_display: "Sent to display",
   from_display: "Back from display",
+  damage: "Marked damaged",
+  damage_repaired: "Damaged stock repaired",
 };

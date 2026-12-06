@@ -263,28 +263,31 @@ function ProductItem({ product: p, area, showCompany, open, onToggle }: { produc
   return (
     <li>
       <Card className={cn("overflow-hidden", open && "border-primary")}>
-        <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 p-3 text-left hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-ring">
-          <ProductThumb src={productImageUrl(p.imagePath)} alt="" />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-lg font-semibold">{p.tileCode}</p>
-            <p className="truncate text-sm text-muted">
-              {showCompany ? `${p.companyName} · ` : ""}
-              {p.sizeLabel}
-              {p.categoryName ? ` · ${p.categoryName}` : ""}
-            </p>
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-1">
-            <span className="text-base font-semibold tabular-nums">{showQty(p.totalQty, p)}</span>
-            {p.unit === "piece" && p.piecesPerBox ? <span className="text-xs text-muted tabular-nums">{formatQty(p.totalQty, "piece")}</span> : null}
-            {p.displayTotal > 0 && <span className="text-xs text-muted tabular-nums">+ {showQty(p.displayTotal, p)} on display</span>}
-            {p.isLowStock && (
-              <Badge tone="warning">
-                <AlertTriangle className="size-3" aria-hidden /> Low stock
-              </Badge>
-            )}
-          </div>
-          <ChevronDown className={cn("size-5 shrink-0 text-muted transition-transform", open && "rotate-180")} aria-hidden />
-        </button>
+        <div className="flex items-center gap-1 pl-3 hover:bg-surface-muted">
+          <ProductThumb src={productImageUrl(p.imagePath)} alt="" zoomSrc={productImageUrl(p.imagePath, "full")} zoomCaption={p.tileCode} />
+          <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left focus-visible:outline-2 focus-visible:outline-ring">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-lg font-semibold">{p.tileCode}</p>
+              <p className="truncate text-sm text-muted">
+                {showCompany ? `${p.companyName} · ` : ""}
+                {p.sizeLabel}
+                {p.categoryName ? ` · ${p.categoryName}` : ""}
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              <span className="text-base font-semibold tabular-nums">{showQty(p.totalQty, p)}</span>
+              {p.unit === "piece" && p.piecesPerBox ? <span className="text-xs text-muted tabular-nums">{formatQty(p.totalQty, "piece")}</span> : null}
+              {p.displayTotal > 0 && <span className="text-xs text-muted tabular-nums">+ {showQty(p.displayTotal, p)} on display</span>}
+              {p.damagedTotal > 0 && <span className="text-xs font-medium text-danger tabular-nums">{showQty(p.damagedTotal, p)} damaged</span>}
+              {p.isLowStock && (
+                <Badge tone="warning">
+                  <AlertTriangle className="size-3" aria-hidden /> Low stock
+                </Badge>
+              )}
+            </div>
+            <ChevronDown className={cn("size-5 shrink-0 text-muted transition-transform", open && "rotate-180")} aria-hidden />
+          </button>
+        </div>
         {open && <ProductDetails product={p} area={area} />}
       </Card>
     </li>
@@ -294,7 +297,7 @@ function ProductItem({ product: p, area, showCompany, open, onToggle }: { produc
 function ProductDetails({ product: p, area }: { product: ProductRow; area: Props["area"] }) {
   const router = useRouter();
   const stock = useProductStock(p.id);
-  const withStock = stock.data?.filter((s) => s.qty !== 0) ?? [];
+  const withStock = stock.data?.filter((s) => s.qty !== 0 || s.damagedQty !== 0) ?? [];
   return (
     <div className="flex flex-col gap-3 border-t border-border bg-surface-muted/40 p-4">
       <h3 className="text-sm font-semibold text-muted">Stock in each godown</h3>
@@ -315,6 +318,7 @@ function ProductDetails({ product: p, area }: { product: ProductRow; area: Props
                   {showQty(s.displayQty, p)} on display · {showQty(s.qty - s.displayQty, p)} free for slips
                 </span>
               )}
+              {s.damagedQty > 0 && <span className="w-full text-sm font-medium text-danger">Damaged (kept apart): {showQty(s.damagedQty, p)}</span>}
             </li>
           ))}
         </ul>
@@ -325,7 +329,9 @@ function ProductDetails({ product: p, area }: { product: ProductRow; area: Props
           const sq = p.unit === "piece" ? sqftForPieces(p.totalQty, effectiveBoxSize(p, p.sizeLabel)) : null;
           return sq !== null ? ` · ${formatQty(sq, "sqft")} in godowns` : "";
         })()}
-        {p.displayTotal > 0 ? ` · ${showQty(p.displayTotal, p)} on display · total ${showQty(p.totalQty + p.displayTotal, p)}` : ""}
+        {p.displayTotal > 0 ? ` · ${showQty(p.displayTotal, p)} on display` : ""}
+        {p.damagedTotal > 0 ? ` · ${showQty(p.damagedTotal, p)} damaged` : ""}
+        {p.displayTotal > 0 || p.damagedTotal > 0 ? ` · total ${showQty(p.totalQty + p.displayTotal + p.damagedTotal, p)}` : ""}
         {` · Low-stock alert at ${formatQty(p.lowStockThreshold, p.unit)}`}
       </p>
       <div className="flex flex-wrap gap-2">

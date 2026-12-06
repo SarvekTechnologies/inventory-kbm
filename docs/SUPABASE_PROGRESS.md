@@ -240,3 +240,28 @@ No database change; existing stock is untouched (it is stored in pieces).
   - TA-102: 21 in godowns + 2 on display = 23;
   - dashboard: 237 + 10 = 247.
 - All TEST data was kept.
+
+## Slip review, 5-day cleanup, photos, damage reports (2026-12-06)
+- Migrations (cloud, after a dry run; additive only, nothing existing deleted):
+  - `…015_old_slip_cleanup`: `loading_slips.attachment_removed_at`; `slip_cleanup_candidates`, `begin_slip_cleanup` (at most once per 20 h), `finish_slip_cleanup`.
+  - `…016_damage_movement_kinds`: ledger kinds `damage`, `damage_repaired`.
+  - `…017_photos_and_damage`:
+    - `products.photo_paths` (up to 8 extra photos; `image_path` stays the main one);
+    - `loading_slips.extra_attachment_paths` (up to 9 more files per uploaded slip); `create_slip` gains `p_extra_paths`; the cleanup removes those files too;
+    - `stock.damaged_qty`, `products.damaged_total`. Physical stock = `total_qty + display_total + damaged_total`;
+    - tables `damage_reports` (`DMG-000001`…, pending/approved/rejected/cancelled, photos) and `damage_resolutions` (`DMR-…`, write_off/repaired);
+    - functions `create_damage_report` (any member; admin may approve at once), `approve_damage_report`, `reject_damage_report`, `cancel_damage_report`, `resolve_damage`; `company_stock_summary` also returns damaged totals.
+- Old slip cleanup: the admin dashboard calls `POST /api/slips/cleanup` once per browser session. The server deletes the files through the Storage API with the admin's own session; only then does the database delete old draft/rejected/cancelled slips or strip the files from finalized/undone ones. Slips waiting for review, slip lines, the stock ledger and the activity log are never deleted.
+- Slip review: the uploaded photos stay beside the editor; tap to zoom (full-screen viewer, arrows for several photos); the finalize dialog shows a stock deduction summary per tile and godown and blocks finalizing when short. The database still re-checks, locks the slip and refuses a second finalize.
+- Damage: staff report at `/staff/damage`; admin uses Damage reports (approve/reject, filter by godown), Damaged stock (per godown; repaired → back to good stock, or write off), and Report damage. Damaged stock can't be loaded on slips. The tile page, inventory list, dashboard and Excel export show good, damaged, display and total.
+- Mobile menu: the drawer list scrolls on its own and the page behind is locked; the desktop sidebar scrolls when the window is short.
+- Product images are shown whole (`object-contain`) and open full screen; tiles can have up to 9 photos (add several at once, remove, choose the main photo).
+- `npm run reset-password -- <username>` sets a new password (asked twice, hidden; never printed).
+- Checks: 116 unit tests and 246 DB tests pass (05_slip_cleanup: 18, 06_photos_and_damage: 55); `next build` is OK.
+- Browser run as admin (2026-12-06):
+  - cleanup call on dashboard load: 200;
+  - uploaded slip LS-20261206-0003: whole photo, full-screen zoom and actual size, photo beside the editor on desktop (not saved);
+  - LS-20261206-0004: finalize preview lists 4 lines, flags 3 short lines and disables Finalize (closed with Go back, nothing finalized);
+  - damage on TEST tile TA-102 (MALI WAALA GODOWN): DMG-000001 for 1 pc with 2 test photos → approved → tile showed good 20 / damaged 1 / display 2 / total 23 → DMR-000001 repaired, so good stock is back to 15;
+  - TA-102 gallery: 2 test photos added, arrows and keys, make main, both removed again;
+  - mobile 375×812: menu scrolls to the last item and the page behind is locked.

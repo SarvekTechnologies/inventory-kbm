@@ -8,15 +8,19 @@ import { fmtDateTime } from "@/frontend/components/slips/slip-status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/frontend/components/ui/card";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { cn } from "@/frontend/lib/cn";
+import { usePendingDamageCount } from "@/frontend/queries/damage";
 import { useCompanySummary, useDashboardCounts } from "@/frontend/queries/dashboard";
 import { useProducts } from "@/frontend/queries/inventory";
-import { useSlipList } from "@/frontend/queries/slips";
+import { useOldSlipCleanup, useSlipList } from "@/frontend/queries/slips";
 import { EMPTY_PRODUCT_FILTERS, formatNumber } from "@/shared/catalog";
 
 /** Admin home: what needs attention today, in plain numbers. */
 export function AdminDashboard() {
   const counts = useDashboardCounts();
   const c = counts.data;
+  // Daily housekeeping: slips older than 5 days lose their photo; old closed ones go.
+  useOldSlipCleanup(true);
+  const damageWaiting = usePendingDamageCount().data ?? 0;
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -38,6 +42,12 @@ export function AdminDashboard() {
         <p role="alert" className="rounded-control bg-danger-soft px-4 py-3 text-danger">
           {counts.error.message}
         </p>
+      )}
+      {damageWaiting > 0 && (
+        <Link href="/admin/damage" className="flex items-center gap-3 rounded-card border border-danger/40 bg-danger-soft px-4 py-3 font-medium text-danger hover:border-danger">
+          <AlertTriangle className="size-5 shrink-0" aria-hidden />
+          {damageWaiting} damage report{damageWaiting === 1 ? "" : "s"} waiting for you — review
+        </Link>
       )}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Slips waiting for you" value={c?.waitingSlips} href="/admin/slips" tone={c?.waitingSlips ? "info" : undefined} icon={<ClipboardList className="size-5" aria-hidden />} />
@@ -113,7 +123,7 @@ function WaitingSlips() {
                       {s.createdByName ? ` · ${s.createdByName}` : ""}
                     </span>
                   </span>
-                  <span className="text-sm text-muted">{s.lineCount ? `${s.lineCount} lines` : "photo/PDF"}</span>
+                  <span className="text-sm text-muted">{s.lineCount ? `${s.lineCount} lines` : s.hasAttachment ? "Uploaded photo — to review" : "No tiles yet"}</span>
                 </Link>
               </li>
             ))}
@@ -189,6 +199,7 @@ export function CompanyTable() {
                 <th className="py-2 pr-3 text-right font-medium">Tiles</th>
                 <th className="py-2 pr-3 text-right font-medium">Low stock</th>
                 <th className="py-2 pr-3 text-right font-medium">Pieces in godowns</th>
+                <th className="py-2 pr-3 text-right font-medium">Damaged</th>
                 <th className="py-2 pr-3 text-right font-medium">On display</th>
                 <th className="py-2 pr-3 text-right font-medium">Total pieces</th>
                 <th className="py-2 text-right font-medium">Sq. Ft. (total)</th>
@@ -205,9 +216,10 @@ export function CompanyTable() {
                   <td className="py-2.5 pr-3 text-right tabular-nums">{formatNumber(r.products)}</td>
                   <td className={cn("py-2.5 pr-3 text-right tabular-nums", r.lowStock > 0 && "font-semibold text-warning")}>{formatNumber(r.lowStock)}</td>
                   <td className="py-2.5 pr-3 text-right tabular-nums">{formatNumber(r.totalPieces)}</td>
+                  <td className={cn("py-2.5 pr-3 text-right tabular-nums", r.damagedPieces > 0 && "font-semibold text-danger")}>{formatNumber(r.damagedPieces)}</td>
                   <td className="py-2.5 pr-3 text-right tabular-nums">{formatNumber(r.displayPieces)}</td>
-                  <td className="py-2.5 pr-3 text-right font-semibold tabular-nums">{formatNumber(r.totalPieces + r.displayPieces)}</td>
-                  <td className="py-2.5 text-right tabular-nums">{formatNumber(r.totalSqft + r.displaySqft)}</td>
+                  <td className="py-2.5 pr-3 text-right font-semibold tabular-nums">{formatNumber(r.totalPieces + r.damagedPieces + r.displayPieces)}</td>
+                  <td className="py-2.5 text-right tabular-nums">{formatNumber(r.totalSqft + r.damagedSqft + r.displaySqft)}</td>
                 </tr>
               ))}
             </tbody>

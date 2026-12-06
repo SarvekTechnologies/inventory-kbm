@@ -39,6 +39,10 @@ export const SLIP_PAGE_SIZE = 20;
 
 export const ATTACHMENT_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"] as const;
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+/** Photos/pages per uploaded slip (the database allows 1 + 9). */
+export const MAX_SLIP_FILES = 10;
+/** Photos per damage report. */
+export const MAX_DAMAGE_PHOTOS = 6;
 
 /** One line being edited in a slip form. */
 export interface SlipLineDraft {
@@ -138,4 +142,79 @@ export interface Shortage {
 
 export function isShortageList(v: unknown): v is Shortage[] {
   return Array.isArray(v) && v.every((x) => x && typeof x === "object" && "tile_code" in x && "needed" in x);
+}
+
+/** One slip line as the finalize preview needs it. */
+export interface DeductionLine {
+  productId: string;
+  tileCode: string;
+  godownId: string;
+  godownName: string;
+  qty: number;
+  unit: StockUnit;
+  stockUnit: StockUnit;
+  sqftPerPiece: number | null;
+  piecesPerBox: number | null;
+}
+
+/** What finalizing takes out of one tile in one godown (lines for the same pair are added up). */
+export interface DeductionRow {
+  productId: string;
+  tileCode: string;
+  godownId: string;
+  godownName: string;
+  unit: StockUnit;
+  piecesPerBox: number | null;
+  /** In the tile's stock unit; null when the line's unit can't be converted. */
+  take: number | null;
+  /** Free to load now: godown stock minus pieces marked for display there. */
+  available: number;
+  after: number | null;
+  short: boolean;
+}
+
+/** Line quantity in the tile's stock unit, as the database's to_stock_unit() does. */
+export function toStockUnit(qty: number, unit: StockUnit, stockUnit: StockUnit, sqftPerPiece: number | null): number | null {
+  if (unit === stockUnit) return qty;
+  if (!sqftPerPiece || sqftPerPiece <= 0) return null;
+  return unit === "piece" ? Math.round(qty * sqftPerPiece * 1000) / 1000 : Math.round((qty / sqftPerPiece) * 1000) / 1000;
+}
+
+/**
+ * Preview of the stock a finalize would take out, mirroring finalize_slip():
+ * lines are grouped per tile + godown, and only stock not kept on display
+ * counts as available. The database re-checks everything when finalizing.
+ */
+export function deductionSummary(
+  lines: DeductionLine[],
+  stock: { productId: string; godownId: string; qty: number; displayQty: number }[],
+): DeductionRow[] {
+  const rows = new Map<string, DeductionRow>();
+  for (const l of lines) {
+    const key = `${l.productId}|${l.godownId}`;
+    const take = toStockUnit(l.qty, l.unit, l.stockUnit, l.sqftPerPiece);
+    const row = rows.get(key);
+    if (row) {
+      row.take = row.take === null || take === null ? null : Math.round((row.take + take) * 1000) / 1000;
+      continue;
+    }
+    const s = stock.find((x) => x.productId === l.productId && x.godownId === l.godownId);
+    rows.set(key, {
+      productId: l.productId,
+      tileCode: l.tileCode,
+      godownId: l.godownId,
+      godownName: l.godownName,
+      unit: l.stockUnit,
+      piecesPerBox: l.piecesPerBox,
+      take,
+      available: s ? Math.round((s.qty - s.displayQty) * 1000) / 1000 : 0,
+      after: null,
+      short: false,
+    });
+  }
+  for (const r of rows.values()) {
+    r.after = r.take === null ? null : Math.round((r.available - r.take) * 1000) / 1000;
+    r.short = r.after !== null && r.after < 0;
+  }
+  return [...rows.values()];
 }

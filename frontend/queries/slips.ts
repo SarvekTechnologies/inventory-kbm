@@ -1,6 +1,8 @@
 "use client";
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { apiFetch } from "@/frontend/lib/api-client";
 import { assertOnline, toClientError, unwrap } from "@/frontend/lib/db-errors";
 import { getSupabase } from "@/frontend/lib/supabase";
 import { inventoryKeys } from "@/frontend/queries/inventory";
@@ -124,11 +126,20 @@ export interface SlipLine {
   unit: StockUnit;
 }
 
+export interface SlipFile {
+  path: string;
+  type: "image" | "pdf";
+}
+
 export interface SlipDetail extends SlipSummary {
   version: number;
   notes: string | null;
   attachmentPath: string | null;
   attachmentType: "image" | "pdf" | null;
+  /** Every uploaded file, first one first (attachmentPath + the extra photos). */
+  attachments: SlipFile[];
+  /** Set when the uploaded file was deleted by the 5-day cleanup. */
+  attachmentRemovedAt: string | null;
   submittedAt: string | null;
   finalizedAt: string | null;
   finalizedByName: string | null;
@@ -144,7 +155,7 @@ export async function fetchSlip(id: string): Promise<SlipDetail | null> {
     await supabase
       .from("loading_slips")
       .select(
-        "id, slip_no, status, source, customer_name, vehicle_no, notes, created_at, created_by, version, attachment_path, attachment_type, submitted_at, finalized_at, finalized_by, rejected_reason, reversed_reason",
+        "id, slip_no, status, source, customer_name, vehicle_no, notes, created_at, created_by, version, attachment_path, attachment_type, extra_attachment_paths, attachment_removed_at, submitted_at, finalized_at, finalized_by, rejected_reason, reversed_reason",
       )
       .eq("id", id)
       .maybeSingle(),
@@ -181,6 +192,11 @@ export async function fetchSlip(id: string): Promise<SlipDetail | null> {
     version: s.version,
     attachmentPath: s.attachment_path,
     attachmentType: s.attachment_type === "pdf" ? "pdf" : s.attachment_type === "image" ? "image" : null,
+    attachments: [
+      ...(s.attachment_path ? [{ path: s.attachment_path, type: s.attachment_type === "pdf" ? ("pdf" as const) : ("image" as const) }] : []),
+      ...(s.extra_attachment_paths ?? []).map((path) => ({ path, type: /\.pdf$/i.test(path) ? ("pdf" as const) : ("image" as const) })),
+    ],
+    attachmentRemovedAt: s.attachment_removed_at,
     hasAttachment: Boolean(s.attachment_path),
     submittedAt: s.submitted_at,
     finalizedAt: s.finalized_at,
@@ -210,16 +226,16 @@ export function useSlip(id: string) {
   return useQuery({ queryKey: slipKeys.detail(id), queryFn: () => fetchSlip(id) });
 }
 
-/** Short-lived link to view a slip's uploaded photo/PDF (private bucket). */
-export function useAttachmentUrl(path: string | null) {
+/** Short-lived links for several slip files at once (same order as the paths). */
+export function useAttachmentUrls(paths: string[]) {
   return useQuery({
-    queryKey: ["slips", "attachment", path],
-    enabled: Boolean(path),
+    queryKey: ["slips", "attachments", paths],
+    enabled: paths.length > 0,
     staleTime: 4 * 60_000,
     queryFn: async () => {
-      const { data, error } = await getSupabase().storage.from(BUCKETS.slipUploads).createSignedUrl(path!, 300);
+      const { data, error } = await getSupabase().storage.from(BUCKETS.slipUploads).createSignedUrls(paths, 300);
       if (error) throw toClientError({ message: error.message, code: "storage" });
-      return data.signedUrl;
+      return paths.map((p) => data.find((d) => d.path === p)?.signedUrl ?? null);
     },
   });
 }
@@ -272,9 +288,12 @@ export interface SlipFields {
 export function useCreateSlip() {
   const invalidate = useInvalidateSlips();
   return useMutation({
-    mutationFn: async (v: SlipFields & { items: SlipLinePayload[]; submit: boolean; file?: File | null }) => {
+    mutationFn: async (v: SlipFields & { items: SlipLinePayload[]; submit: boolean; files?: File[] }) => {
       assertOnline();
-      const attachment = v.file ? await uploadSlipFile(v.file) : null;
+      // One after another, so a slow phone connection isn't flooded.
+      const uploaded: { path: string; type: "image" | "pdf" }[] = [];
+      for (const f of v.files ?? []) uploaded.push(await uploadSlipFile(f));
+      const [attachment, ...extra] = uploaded;
       const res = await getSupabase().rpc("create_slip", {
         p_items: v.items as unknown as never,
         p_customer_name: v.customerName || undefined,
@@ -283,6 +302,7 @@ export function useCreateSlip() {
         p_submit: v.submit,
         p_attachment_path: attachment?.path,
         p_attachment_type: attachment?.type,
+        p_extra_paths: extra.length ? extra.map((x) => x.path) : undefined,
       });
       return unwrap(res) as unknown as SlipResult;
     },
@@ -332,5 +352,40 @@ export function useSlipAction() {
       return unwrap(res) as unknown as SlipResult;
     },
     onSuccess: (r, v) => invalidate(r.id, v.action === "finalize" || v.action === "reverse"),
+  });
+}
+
+const CLEANUP_FLAG = "kbm:slips-cleanup-checked";
+
+/**
+ * Admin only: asks the server to clean up slips older than 5 days. Runs at
+ * most once per browser session; the database itself allows one run a day.
+ * Failures are silent — the next day's visit tries again.
+ */
+export function useOldSlipCleanup(enabled: boolean) {
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!enabled || typeof window === "undefined") return;
+    if (window.sessionStorage.getItem(CLEANUP_FLAG)) return;
+    window.sessionStorage.setItem(CLEANUP_FLAG, "1");
+    apiFetch<{ ran: boolean; deletedSlips: number; keptSlipsFilesRemoved: number }>("/api/slips/cleanup", { method: "POST", body: {} })
+      .then((r) => {
+        if (r.deletedSlips || r.keptSlipsFilesRemoved) void qc.invalidateQueries({ queryKey: slipKeys.all });
+      })
+      .catch(() => window.sessionStorage.removeItem(CLEANUP_FLAG));
+  }, [enabled, qc]);
+}
+
+/** Current godown stock for the tiles on a slip (finalize preview). Refetched each time it's shown. */
+export function useSlipStock(productIds: string[], enabled: boolean) {
+  const ids = [...new Set(productIds)].sort();
+  return useQuery({
+    queryKey: ["slips", "stock-preview", ids],
+    enabled: enabled && ids.length > 0,
+    staleTime: 0,
+    queryFn: async () => {
+      const rows = unwrap(await getSupabase().from("stock").select("product_id, godown_id, qty, display_qty").in("product_id", ids));
+      return rows.map((r) => ({ productId: r.product_id, godownId: r.godown_id, qty: Number(r.qty), displayQty: Number(r.display_qty) }));
+    },
   });
 }

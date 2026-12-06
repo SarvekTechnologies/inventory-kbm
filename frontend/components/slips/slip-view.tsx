@@ -1,22 +1,24 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, ExternalLink, Pencil } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ExternalLink, FileText, ImageOff, Pencil, ZoomIn } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { showQty } from "@/frontend/components/products/stock-actions";
 import { SlipEditor } from "@/frontend/components/slips/slip-editor";
 import { SlipStatusBadge, fmtDateTime } from "@/frontend/components/slips/slip-status-badge";
 import { Button } from "@/frontend/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/frontend/components/ui/card";
 import { Dialog } from "@/frontend/components/ui/dialog";
+import { ImageLightbox } from "@/frontend/components/ui/image-lightbox";
 import { Field } from "@/frontend/components/ui/input";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { Textarea } from "@/frontend/components/ui/textarea";
 import { useToast } from "@/frontend/components/ui/toast";
 import { ApiClientError } from "@/frontend/lib/api-client";
-import { useAttachmentUrl, useSlip, useSlipAction, type SlipAction, type SlipDetail } from "@/frontend/queries/slips";
+import { useAttachmentUrls, useSlip, useSlipAction, useSlipStock, type SlipAction, type SlipDetail } from "@/frontend/queries/slips";
 import { formatBoxes } from "@/shared/boxes";
 import { formatQty } from "@/shared/catalog";
-import { isShortageList, type Shortage } from "@/shared/slips";
+import { deductionSummary, isShortageList, type Shortage } from "@/shared/slips";
 
 const CONFIRM: Record<SlipAction, { title: string; body: string; button: string; reason?: boolean; danger?: boolean }> = {
   submit: { title: "Send this slip to the admin?", body: "You can still cancel it until the admin finalizes it.", button: "Send to admin" },
@@ -68,16 +70,29 @@ export function SlipView({ id, area }: { id: string; area: "admin" | "staff" }) 
       {s.status === "reversed" && s.reversedReason && <Notice tone="warning">Undone: {s.reversedReason}</Notice>}
 
       {editing ? (
-        <>
-          <Button variant="ghost" className="self-start" onClick={() => setEditing(false)}>
-            Stop editing
-          </Button>
-          <SlipEditor area={area} slip={s} key={s.version} onSaved={() => setEditing(false)} />
-        </>
+        // Uploaded slip: the photo stays next to the form while the admin types the tiles in.
+        <div className={s.attachmentPath ? "grid items-start gap-5 lg:grid-cols-2" : "flex flex-col gap-5"}>
+          {s.attachmentPath && (
+            <div className="lg:sticky lg:top-4 lg:order-2">
+              <Attachment slip={s} />
+            </div>
+          )}
+          <div className="flex min-w-0 flex-col gap-3">
+            <Button variant="ghost" className="self-start" onClick={() => setEditing(false)}>
+              Stop editing
+            </Button>
+            <SlipEditor area={area} slip={s} key={s.version} onSaved={() => setEditing(false)} />
+          </div>
+        </div>
       ) : (
         <>
           <Info slip={s} area={area} />
           {s.attachmentPath && <Attachment slip={s} />}
+          {!s.attachmentPath && s.attachmentRemovedAt && (
+            <p className="flex items-center gap-2 rounded-control border border-border px-4 py-3 text-muted">
+              <ImageOff className="size-5 shrink-0" aria-hidden /> The uploaded photo was deleted on {fmtDateTime(s.attachmentRemovedAt)} (slip files are kept for 5 days). The tiles below are kept.
+            </p>
+          )}
           <Lines slip={s} />
           <Actions slip={s} area={area} onEdit={canEdit ? () => setEditing(true) : undefined} />
         </>
@@ -119,26 +134,75 @@ function Info({ slip: s, area }: { slip: SlipDetail; area: "admin" | "staff" }) 
 }
 
 function Attachment({ slip: s }: { slip: SlipDetail }) {
-  const url = useAttachmentUrl(s.attachmentPath);
+  const files = s.attachments;
+  const urls = useAttachmentUrls(files.map((f) => f.path));
+  const [shown, setShown] = useState(0);
+  const [zoomAt, setZoomAt] = useState<number | null>(null);
+  const images = files.flatMap((f, i) => (f.type === "image" && urls.data?.[i] ? [{ index: i, src: urls.data[i]!, alt: `Slip ${s.slipNo}, photo ${i + 1}` }] : []));
+  const current = files[shown] ?? files[0];
+  const currentUrl = urls.data?.[shown] ?? null;
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Uploaded slip</CardTitle>
+        <CardTitle>{files.length > 1 ? `Uploaded slip (${files.length} files)` : "Uploaded slip"}</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {url.isPending ? (
+        {urls.isPending ? (
           <Skeleton className="h-64" />
-        ) : url.isError ? (
-          <p className="text-danger">{url.error.message}</p>
+        ) : urls.isError ? (
+          <p className="text-danger">{urls.error.message}</p>
         ) : (
           <>
-            {s.attachmentType === "image" && (
-              // eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL from a private bucket
-              <img src={url.data} alt={`Photo of slip ${s.slipNo}`} className="max-h-[32rem] w-full rounded-control border border-border object-contain" />
+            {current?.type === "image" && currentUrl ? (
+              <button
+                type="button"
+                onClick={() => setZoomAt(Math.max(0, images.findIndex((x) => x.index === shown)))}
+                aria-label={`Show photo ${shown + 1} of slip ${s.slipNo} full screen`}
+                className="cursor-zoom-in rounded-control border border-border bg-surface-muted focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL from a private bucket */}
+                <img src={currentUrl} alt={`Photo ${shown + 1} of slip ${s.slipNo}`} className="mx-auto max-h-[60dvh] w-full object-contain lg:max-h-[75dvh]" />
+              </button>
+            ) : current?.type === "pdf" && currentUrl ? (
+              <a href={currentUrl} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-control border border-border p-4 font-medium text-primary underline">
+                <FileText className="size-6" aria-hidden /> Open PDF {files.length > 1 ? shown + 1 : ""}
+              </a>
+            ) : null}
+            {files.length > 1 && (
+              <ul className="flex gap-2 overflow-x-auto pb-1" aria-label="All files of this slip">
+                {files.map((f, i) => (
+                  <li key={f.path} className="shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setShown(i)}
+                      aria-label={`Show file ${i + 1}`}
+                      aria-current={i === shown ? "true" : undefined}
+                      className={i === shown ? "size-16 overflow-hidden rounded-control border-2 border-primary bg-surface-muted" : "size-16 overflow-hidden rounded-control border border-border bg-surface-muted opacity-75 hover:opacity-100"}
+                    >
+                      {f.type === "image" && urls.data?.[i] ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL from a private bucket
+                        <img src={urls.data[i]!} alt="" className="size-full object-contain" />
+                      ) : (
+                        <FileText className="m-auto size-6 text-muted" aria-hidden />
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
-            <a href={url.data} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 font-medium text-primary underline">
-              <ExternalLink className="size-4" aria-hidden /> Open {s.attachmentType === "pdf" ? "PDF" : "full photo"}
-            </a>
+            <div className="flex flex-wrap gap-x-5 gap-y-2">
+              {current?.type === "image" && currentUrl && (
+                <button type="button" onClick={() => setZoomAt(Math.max(0, images.findIndex((x) => x.index === shown)))} className="inline-flex items-center gap-2 font-medium text-primary underline">
+                  <ZoomIn className="size-4" aria-hidden /> Zoom in
+                </button>
+              )}
+              {currentUrl && (
+                <a href={currentUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 font-medium text-primary underline">
+                  <ExternalLink className="size-4" aria-hidden /> Open {current?.type === "pdf" ? "PDF" : "in a new tab"}
+                </a>
+              )}
+            </div>
+            <ImageLightbox open={zoomAt !== null} onClose={() => setZoomAt(null)} images={images} startIndex={zoomAt ?? 0} caption={`Slip ${s.slipNo}`} />
           </>
         )}
       </CardContent>
@@ -195,6 +259,12 @@ function Actions({ slip: s, area, onEdit }: { slip: SlipDetail; area: "admin" | 
   const [error, setError] = useState<string | null>(null);
 
   const admin = area === "admin";
+  const stock = useSlipStock(
+    s.lines.map((l) => l.productId),
+    confirm === "finalize",
+  );
+  const preview = stock.data ? deductionSummary(s.lines, stock.data) : null;
+  const previewShort = preview?.some((r) => r.short) ?? false;
   const available: SlipAction[] = [];
   if (admin && (s.status === "submitted" || s.status === "draft") && s.lines.length > 0) available.push("finalize");
   if (s.status === "draft") available.push("submit");
@@ -262,19 +332,66 @@ function Actions({ slip: s, area, onEdit }: { slip: SlipDetail; area: "admin" | 
               <Button variant="outline" onClick={() => setConfirm(null)} disabled={act.isPending}>
                 Go back
               </Button>
-              <Button variant={c?.danger ? "danger" : "primary"} loading={act.isPending} disabled={Boolean(c?.reason) && reason.trim().length < 3} onClick={() => void run(confirm)}>
+              <Button
+                variant={c?.danger ? "danger" : "primary"}
+                loading={act.isPending}
+                disabled={(Boolean(c?.reason) && reason.trim().length < 3) || (confirm === "finalize" && (stock.isPending || previewShort))}
+                onClick={() => void run(confirm)}
+              >
                 {c?.button}
               </Button>
             </>
           )
         }
       >
+        {confirm === "finalize" && <DeductionPreview loading={stock.isPending} error={stock.error?.message ?? null} rows={preview} />}
         {c?.reason && (
           <Field id="slip-reason" label="Reason">
             <Textarea id="slip-reason" data-autofocus className="text-base" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         )}
       </Dialog>
+    </div>
+  );
+}
+
+/** Finalize preview: what comes out of each godown, and what is left after. */
+function DeductionPreview({ loading, error, rows }: { loading: boolean; error: string | null; rows: ReturnType<typeof deductionSummary> | null }) {
+  if (loading) return <Skeleton className="h-24" />;
+  if (error || !rows) return <p className="text-danger">{error ?? "Could not load the stock."}</p>;
+  const short = rows.filter((r) => r.short).length;
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="font-semibold">Stock that will be taken out</h3>
+      <ul className="flex flex-col divide-y divide-border rounded-control border border-border" aria-label="Stock deduction summary">
+        {rows.map((r) => {
+          const p = { unit: r.unit, piecesPerBox: r.piecesPerBox };
+          return (
+            <li key={`${r.productId}-${r.godownId}`} className={r.short ? "bg-danger-soft px-3 py-2.5" : "px-3 py-2.5"}>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span className="font-semibold">
+                  {r.tileCode} <span className="font-normal text-muted">· {r.godownName}</span>
+                </span>
+                <span className="font-semibold tabular-nums">{r.take === null ? "?" : `− ${showQty(r.take, p)}`}</span>
+              </div>
+              <p className={r.short ? "text-sm font-medium text-danger tabular-nums" : "text-sm text-muted tabular-nums"}>
+                {r.take === null
+                  ? "This line's unit can't be converted for this tile."
+                  : r.short
+                    ? `Only ${showQty(r.available, p)} free here — short by ${showQty(-(r.after ?? 0), p)}.`
+                    : `Free now ${showQty(r.available, p)} → left after ${showQty(r.after ?? 0, p)}`}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+      {short > 0 ? (
+        <p role="alert" className="flex items-center gap-2 font-medium text-danger">
+          <AlertTriangle className="size-5 shrink-0" aria-hidden /> Not enough stock for {short} line{short === 1 ? "" : "s"}. Edit the slip or add stock first.
+        </p>
+      ) : (
+        <p className="text-sm text-muted">Pieces kept on display are not counted. The stock is checked again when you finalize.</p>
+      )}
     </div>
   );
 }

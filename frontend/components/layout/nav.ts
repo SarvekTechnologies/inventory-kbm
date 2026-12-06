@@ -1,5 +1,8 @@
 import {
   ArrowLeftRight,
+  ArchiveX,
+  ShieldAlert,
+  TriangleAlert,
   BarChart3,
   FileSpreadsheet,
   BookOpenText,
@@ -31,7 +34,7 @@ export interface NavItem {
   label: string;
   icon: LucideIcon;
   /** Live counter shown next to the label. */
-  badge?: "pendingSlips";
+  badge?: "pendingSlips" | "pendingDamage";
 }
 
 export interface NavSection {
@@ -60,6 +63,14 @@ export const NAV: Record<Role, NavSection[]> = {
         { href: "/admin/stock/adjustments", label: "Correct a count", icon: SlidersHorizontal },
         { href: "/admin/ledger", label: "Stock history", icon: BookOpenText },
         { href: "/admin/reports", label: "Reports & Excel", icon: BarChart3 },
+      ],
+    },
+    {
+      title: "Damage",
+      items: [
+        { href: "/admin/damage", label: "Damage reports", icon: ShieldAlert, badge: "pendingDamage" },
+        { href: "/admin/damage/stock", label: "Damaged stock", icon: ArchiveX },
+        { href: "/admin/damage/new", label: "Report damage", icon: TriangleAlert },
       ],
     },
     {
@@ -97,6 +108,7 @@ export const NAV: Record<Role, NavSection[]> = {
         { href: "/staff/slips/new", label: "Create slip", icon: FilePlus2 },
         { href: "/staff/slips/upload", label: "Upload slip", icon: Upload },
         { href: "/staff/slips", label: "My slips", icon: ClipboardList },
+        { href: "/staff/damage", label: "Report damage", icon: TriangleAlert },
       ],
     },
     {

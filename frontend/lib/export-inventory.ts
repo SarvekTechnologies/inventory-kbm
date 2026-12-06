@@ -23,6 +23,7 @@ export async function exportInventory(filters: Partial<ProductFilters> = {}, onP
     { header: "Category", key: "category", width: 16 },
     { header: "Unit", key: "unit", width: 9 },
     { header: "In godowns", key: "qty", width: 12 },
+    { header: "Damaged", key: "damaged", width: 10 },
     { header: "On display", key: "display", width: 11 },
     { header: "Total stock", key: "physical", width: 12 },
     { header: "Pieces per box", key: "ppb", width: 14 },
@@ -56,8 +57,9 @@ export async function exportInventory(filters: Partial<ProductFilters> = {}, onP
         category: p.categoryName ?? "",
         unit: UNIT_LABEL[p.unit],
         qty: p.totalQty,
+        damaged: p.damagedTotal,
         display: p.displayTotal,
-        physical: p.totalQty + p.displayTotal,
+        physical: p.totalQty + p.displayTotal + p.damagedTotal,
         low: p.lowStockThreshold,
         isLow: p.isLowStock ? "Yes" : "",
       });

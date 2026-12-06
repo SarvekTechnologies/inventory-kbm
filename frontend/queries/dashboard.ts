@@ -64,6 +64,9 @@ export interface CompanySummary {
   /** In display areas. */
   displayPieces: number;
   displaySqft: number;
+  /** Damaged, kept apart in the godowns. */
+  damagedPieces: number;
+  damagedSqft: number;
 }
 
 export function useCompanySummary() {
@@ -80,6 +83,8 @@ export function useCompanySummary() {
         totalSqft: Number(r.total_sqft),
         displayPieces: Number(r.display_pieces),
         displaySqft: Number(r.display_sqft),
+        damagedPieces: Number(r.damaged_pieces),
+        damagedSqft: Number(r.damaged_sqft),
       })),
   });
 }

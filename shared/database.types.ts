@@ -128,6 +128,152 @@ export type Database = {
         }
         Relationships: []
       }
+      damage_reports: {
+        Row: {
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          decision_note: string | null
+          godown_id: string
+          id: number
+          photo_paths: string[]
+          product_id: string
+          qty: number
+          reason: string
+          report_no: string | null
+          reported_by: string | null
+          status: string
+          unit: Database["public"]["Enums"]["stock_unit"]
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_note?: string | null
+          godown_id: string
+          id?: never
+          photo_paths?: string[]
+          product_id: string
+          qty: number
+          reason: string
+          report_no?: never
+          reported_by?: string | null
+          status?: string
+          unit: Database["public"]["Enums"]["stock_unit"]
+          version?: number
+        }
+        Update: {
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_note?: string | null
+          godown_id?: string
+          id?: never
+          photo_paths?: string[]
+          product_id?: string
+          qty?: number
+          reason?: string
+          report_no?: never
+          reported_by?: string | null
+          status?: string
+          unit?: Database["public"]["Enums"]["stock_unit"]
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "damage_reports_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "damage_reports_godown_id_fkey"
+            columns: ["godown_id"]
+            isOneToOne: false
+            referencedRelation: "godowns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "damage_reports_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "damage_reports_reported_by_fkey"
+            columns: ["reported_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      damage_resolutions: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          godown_id: string
+          id: number
+          kind: string
+          note: string | null
+          product_id: string
+          qty: number
+          txn_no: string | null
+          unit: Database["public"]["Enums"]["stock_unit"]
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          godown_id: string
+          id?: never
+          kind: string
+          note?: string | null
+          product_id: string
+          qty: number
+          txn_no?: never
+          unit: Database["public"]["Enums"]["stock_unit"]
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          godown_id?: string
+          id?: never
+          kind?: string
+          note?: string | null
+          product_id?: string
+          qty?: number
+          txn_no?: never
+          unit?: Database["public"]["Enums"]["stock_unit"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "damage_resolutions_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "damage_resolutions_godown_id_fkey"
+            columns: ["godown_id"]
+            isOneToOne: false
+            referencedRelation: "godowns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "damage_resolutions_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       display_locations: {
         Row: {
           active: boolean
@@ -383,11 +529,13 @@ export type Database = {
       loading_slips: {
         Row: {
           attachment_path: string | null
+          attachment_removed_at: string | null
           attachment_type: string | null
           cancelled_at: string | null
           created_at: string
           created_by: string
           customer_name: string | null
+          extra_attachment_paths: string[]
           finalized_at: string | null
           finalized_by: string | null
           id: string
@@ -409,11 +557,13 @@ export type Database = {
         ComputedFields: never
         Insert: {
           attachment_path?: string | null
+          attachment_removed_at?: string | null
           attachment_type?: string | null
           cancelled_at?: string | null
           created_at?: string
           created_by: string
           customer_name?: string | null
+          extra_attachment_paths?: string[]
           finalized_at?: string | null
           finalized_by?: string | null
           id?: string
@@ -434,11 +584,13 @@ export type Database = {
         }
         Update: {
           attachment_path?: string | null
+          attachment_removed_at?: string | null
           attachment_type?: string | null
           cancelled_at?: string | null
           created_at?: string
           created_by?: string
           customer_name?: string | null
+          extra_attachment_paths?: string[]
           finalized_at?: string | null
           finalized_by?: string | null
           id?: string
@@ -494,11 +646,13 @@ export type Database = {
           category_id: string | null
           company_id: string
           created_at: string
+          damaged_total: number
           display_total: number
           id: string
           image_path: string | null
           is_low_stock: boolean | null
           low_stock_threshold: number
+          photo_paths: string[]
           pieces_per_box: number | null
           size_id: string
           sqft_per_box: number | null
@@ -515,11 +669,13 @@ export type Database = {
           category_id?: string | null
           company_id: string
           created_at?: string
+          damaged_total?: number
           display_total?: number
           id?: string
           image_path?: string | null
           is_low_stock?: never
           low_stock_threshold?: number
+          photo_paths?: string[]
           pieces_per_box?: number | null
           size_id: string
           sqft_per_box?: number | null
@@ -535,11 +691,13 @@ export type Database = {
           category_id?: string | null
           company_id?: string
           created_at?: string
+          damaged_total?: number
           display_total?: number
           id?: string
           image_path?: string | null
           is_low_stock?: never
           low_stock_threshold?: number
+          photo_paths?: string[]
           pieces_per_box?: number | null
           size_id?: string
           sqft_per_box?: number | null
@@ -651,6 +809,7 @@ export type Database = {
       }
       stock: {
         Row: {
+          damaged_qty: number
           display_qty: number
           godown_id: string
           product_id: string
@@ -659,6 +818,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          damaged_qty?: number
           display_qty?: number
           godown_id: string
           product_id: string
@@ -666,6 +826,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          damaged_qty?: number
           display_qty?: number
           godown_id?: string
           product_id?: string
@@ -769,6 +930,38 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      _apply_damage: {
+        Args: {
+          p_note: string
+          p_report: Omit<
+            Database["public"]["Tables"]["damage_reports"]["Row"],
+            Database["public"]["Tables"]["damage_reports"]["ComputedFields"]
+          >
+        }
+        Returns: {
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          decision_note: string | null
+          godown_id: string
+          id: number
+          photo_paths: string[]
+          product_id: string
+          qty: number
+          reason: string
+          report_no: string | null
+          reported_by: string | null
+          status: string
+          unit: Database["public"]["Enums"]["stock_unit"]
+          version: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "damage_reports"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       _apply_stock: {
         Args: {
           p_delta: number
@@ -794,6 +987,7 @@ export type Database = {
         Args: { p_path: string; p_type: string }
         Returns: undefined
       }
+      _check_attachments: { Args: { p_paths: string[] }; Returns: undefined }
       _check_qty: {
         Args: {
           p_allow_zero?: boolean
@@ -807,15 +1001,43 @@ export type Database = {
         Args: { p_code: string; p_detail?: Json; p_message: string }
         Returns: undefined
       }
+      _lock_damage_report: {
+        Args: { p_id: number; p_version: number }
+        Returns: {
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          decision_note: string | null
+          godown_id: string
+          id: number
+          photo_paths: string[]
+          product_id: string
+          qty: number
+          reason: string
+          report_no: string | null
+          reported_by: string | null
+          status: string
+          unit: Database["public"]["Enums"]["stock_unit"]
+          version: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "damage_reports"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       _lock_slip: {
         Args: { p_slip_id: string; p_version: number }
         Returns: {
           attachment_path: string | null
+          attachment_removed_at: string | null
           attachment_type: string | null
           cancelled_at: string | null
           created_at: string
           created_by: string
           customer_name: string | null
+          extra_attachment_paths: string[]
           finalized_at: string | null
           finalized_by: string | null
           id: string
@@ -861,6 +1083,25 @@ export type Database = {
         }
         Returns: number
       }
+      approve_damage_report: {
+        Args: { p_id: number; p_note?: string; p_version: number }
+        Returns: Json
+      }
+      begin_slip_cleanup: {
+        Args: { p_days?: number }
+        Returns: {
+          attachment_path: string
+          delete_slip: boolean
+          extra_paths: string[]
+          slip_id: string
+          slip_no: string
+          status: Database["public"]["Enums"]["slip_status"]
+        }[]
+      }
+      cancel_damage_report: {
+        Args: { p_id: number; p_version: number }
+        Returns: Json
+      }
       cancel_slip: {
         Args: { p_slip_id: string; p_version: number }
         Returns: Json
@@ -870,6 +1111,8 @@ export type Database = {
         Returns: {
           company_id: string
           company_name: string
+          damaged_pieces: number
+          damaged_sqft: number
           display_pieces: number
           display_sqft: number
           low_stock: number
@@ -878,11 +1121,23 @@ export type Database = {
           total_sqft: number
         }[]
       }
+      create_damage_report: {
+        Args: {
+          p_approve?: boolean
+          p_godown_id: string
+          p_photo_paths?: string[]
+          p_product_id: string
+          p_qty: number
+          p_reason: string
+        }
+        Returns: Json
+      }
       create_slip: {
         Args: {
           p_attachment_path?: string
           p_attachment_type?: string
           p_customer_name?: string
+          p_extra_paths?: string[]
           p_items: Json
           p_notes?: string
           p_submit?: boolean
@@ -896,6 +1151,10 @@ export type Database = {
       }
       finalize_slip: {
         Args: { p_slip_id: string; p_version: number }
+        Returns: Json
+      }
+      finish_slip_cleanup: {
+        Args: { p_days?: number; p_slip_ids: string[] }
         Returns: Json
       }
       import_products: {
@@ -919,8 +1178,22 @@ export type Database = {
         }
         Returns: number
       }
+      reject_damage_report: {
+        Args: { p_id: number; p_note: string; p_version: number }
+        Returns: Json
+      }
       reject_slip: {
         Args: { p_reason: string; p_slip_id: string; p_version: number }
+        Returns: Json
+      }
+      resolve_damage: {
+        Args: {
+          p_godown_id: string
+          p_kind: string
+          p_note?: string
+          p_product_id: string
+          p_qty: number
+        }
         Returns: Json
       }
       return_from_display: {
@@ -945,6 +1218,17 @@ export type Database = {
           p_product_id: string
         }
         Returns: number
+      }
+      slip_cleanup_candidates: {
+        Args: { p_days?: number }
+        Returns: {
+          attachment_path: string
+          delete_slip: boolean
+          extra_paths: string[]
+          slip_id: string
+          slip_no: string
+          status: Database["public"]["Enums"]["slip_status"]
+        }[]
       }
       submit_slip: {
         Args: { p_slip_id: string; p_version: number }
@@ -1004,6 +1288,8 @@ export type Database = {
         | "import"
         | "to_display"
         | "from_display"
+        | "damage"
+        | "damage_repaired"
       slip_source: "manual" | "upload"
       slip_status:
         | "draft"
@@ -1151,6 +1437,8 @@ export const Constants = {
         "import",
         "to_display",
         "from_display",
+        "damage",
+        "damage_repaired",
       ],
       slip_source: ["manual", "upload"],
       slip_status: [

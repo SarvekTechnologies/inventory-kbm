@@ -128,10 +128,12 @@ export function DisplayStockPage() {
                 {rows.map((r) => (
                   <tr key={`${r.productId}-${r.locationId}-${r.sourceGodownId}`}>
                     <td className="p-3">
-                      <Link href={`/admin/products/${r.productId}`} className="flex items-center gap-3 font-semibold hover:text-primary">
-                        <ProductThumb src={productImageUrl(r.imagePath)} alt="" className="size-12" />
-                        {r.tileCode}
-                      </Link>
+                      <span className="flex items-center gap-3">
+                        <ProductThumb src={productImageUrl(r.imagePath)} alt="" className="size-12" zoomSrc={productImageUrl(r.imagePath, "full")} zoomCaption={r.tileCode} />
+                        <Link href={`/admin/products/${r.productId}`} className="font-semibold hover:text-primary hover:underline">
+                          {r.tileCode}
+                        </Link>
+                      </span>
                     </td>
                     <td className="p-3">{r.companyName}</td>
                     <td className="p-3">{r.sizeLabel}</td>

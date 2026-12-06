@@ -1,12 +1,11 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Camera, MonitorUp, Trash2 } from "lucide-react";
+import { ArrowLeft, MonitorUp, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { ChoiceButtons } from "@/frontend/components/inventory-add/choice-buttons";
-import { ProductThumb } from "@/frontend/components/products/product-thumb";
+import { ProductPhotos } from "@/frontend/components/products/product-photos";
 import { UnitConversionCard } from "@/frontend/components/products/unit-conversion";
 import { ACTION_LABEL, showQty, StockActionForm, type StockAction } from "@/frontend/components/products/stock-actions";
 import { Badge } from "@/frontend/components/ui/badge";
@@ -19,9 +18,8 @@ import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { useToast } from "@/frontend/components/ui/toast";
 import { cn } from "@/frontend/lib/cn";
 import { locationLabel, useProductDisplay } from "@/frontend/queries/display";
-import { inventoryKeys, useProduct, useProductStock, type ProductRow } from "@/frontend/queries/inventory";
+import { useProduct, useProductStock, type ProductRow } from "@/frontend/queries/inventory";
 import { useMasterList } from "@/frontend/queries/master-data";
-import { productImageUrl, uploadProductPhoto } from "@/frontend/queries/product-photos";
 import { MOVEMENT_LABEL, useDeleteProduct, useProductMovements, useUpdateProduct } from "@/frontend/queries/stock";
 import { describeBoxSize, effectiveBoxSize, sqftForPieces } from "@/shared/boxes";
 import { formatNumber, formatQty, UNIT_LABEL, type StockUnit } from "@/shared/catalog";
@@ -66,11 +64,12 @@ function ProductView({ product: p }: { product: ProductRow }) {
             <CardTitle>Stock</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
-            <dl className="grid grid-cols-3 gap-2 text-center">
+            <dl className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
               {[
-                ["In godowns", p.totalQty],
+                ["Good in godowns", p.totalQty],
+                ["Damaged", p.damagedTotal],
                 ["On display", p.displayTotal],
-                ["Total stock", p.totalQty + p.displayTotal],
+                ["Total stock", p.totalQty + p.displayTotal + p.damagedTotal],
               ].map(([label, qty]) => (
                 <div key={label} className="rounded-control bg-surface-muted px-2 py-2">
                   <dt className="text-xs text-muted">{label}</dt>
@@ -96,12 +95,12 @@ function ProductView({ product: p }: { product: ProductRow }) {
               <Skeleton className="h-16" />
             ) : stock.isError ? (
               <p className="text-danger">{stock.error.message}</p>
-            ) : (stock.data ?? []).filter((s) => s.qty !== 0).length === 0 ? (
+            ) : (stock.data ?? []).filter((s) => s.qty !== 0 || s.damagedQty !== 0).length === 0 ? (
               <p className="text-muted">No stock in any godown yet.</p>
             ) : (
               <ul className="divide-y divide-border rounded-control border border-border">
                 {stock.data!
-                  .filter((s) => s.qty !== 0)
+                  .filter((s) => s.qty !== 0 || s.damagedQty !== 0)
                   .map((s) => (
                     <li key={s.godownId} className="flex flex-wrap justify-between gap-x-3 px-3 py-2.5">
                       <span>{s.godownName}</span>
@@ -110,6 +109,9 @@ function ProductView({ product: p }: { product: ProductRow }) {
                         <span className="w-full text-sm text-muted">
                           {showQty(s.displayQty, p)} on display · {showQty(s.qty - s.displayQty, p)} free for slips
                         </span>
+                      )}
+                      {s.damagedQty > 0 && (
+                        <span className="w-full text-sm font-medium text-danger">Damaged (kept apart): {showQty(s.damagedQty, p)}</span>
                       )}
                     </li>
                   ))}
@@ -149,9 +151,6 @@ function DetailsCard({ product: p }: { product: ProductRow }) {
   const sizes = useMasterList("sizes").data ?? [];
   const categories = useMasterList("categories").data ?? [];
   const update = useUpdateProduct();
-  const qc = useQueryClient();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
 
   const [tileCode, setTileCode] = useState(p.tileCode);
   const [companyId, setCompanyId] = useState(p.companyId);
@@ -193,35 +192,14 @@ function DetailsCard({ product: p }: { product: ProductRow }) {
     }
   }
 
-  async function onPhoto(file: File | undefined) {
-    if (!file) return;
-    setUploading(true);
-    try {
-      await uploadProductPhoto(p.id, file);
-      void qc.invalidateQueries({ queryKey: inventoryKeys.all });
-      toast.success("Photo saved.");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not upload the photo.");
-    } finally {
-      setUploading(false);
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  }
-
   return (
     <Card>
       <CardHeader>
         <CardTitle>Details</CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="mb-4 flex items-center gap-4">
-          <ProductThumb src={productImageUrl(p.imagePath, "full")} alt={`Photo of ${p.tileCode}`} className="size-28" />
-          <div className="flex flex-col gap-2">
-            <input ref={fileRef} type="file" accept="image/*" className="sr-only" id="photo" onChange={(e) => void onPhoto(e.target.files?.[0])} />
-            <Button variant="outline" size="lg" loading={uploading} onClick={() => fileRef.current?.click()}>
-              <Camera className="size-5" aria-hidden /> {p.imagePath ? "Change photo" : "Add photo"}
-            </Button>
-          </div>
+        <div className="mb-5">
+          <ProductPhotos product={p} />
         </div>
 
         <form onSubmit={save} className="flex flex-col gap-4" noValidate>

@@ -41,14 +41,18 @@ export interface ProductRow {
   totalQty: number;
   /** Stock out in display areas. Physical stock = totalQty + displayTotal. */
   displayTotal: number;
+  /** Damaged stock kept apart in the godowns. Physical = totalQty + displayTotal + damagedTotal. */
+  damagedTotal: number;
   isLowStock: boolean;
   imagePath: string | null;
+  /** Extra photos (imagePath is the main one). */
+  photoPaths: string[];
   active: boolean;
   updatedAt: string;
 }
 
 export const PRODUCT_COLUMNS =
-  "id, tile_code, tile_code_norm, company_id, size_id, category_id, stock_unit, sqft_per_piece, pieces_per_box, sqft_per_box, low_stock_threshold, total_qty, display_total, is_low_stock, image_path, active, updated_at, companies(name), sizes(label), categories(name)";
+  "id, tile_code, tile_code_norm, company_id, size_id, category_id, stock_unit, sqft_per_piece, pieces_per_box, sqft_per_box, low_stock_threshold, total_qty, display_total, damaged_total, is_low_stock, image_path, photo_paths, active, updated_at, companies(name), sizes(label), categories(name)";
 
 interface RawProduct {
   id: string;
@@ -64,8 +68,10 @@ interface RawProduct {
   low_stock_threshold: number;
   total_qty: number;
   display_total: number;
+  damaged_total: number | null;
   is_low_stock: boolean | null;
   image_path: string | null;
+  photo_paths: string[] | null;
   active: boolean;
   updated_at: string;
   companies: { name: string } | null;
@@ -91,8 +97,10 @@ export function toProductRow(r: RawProduct): ProductRow {
     lowStockThreshold: Number(r.low_stock_threshold),
     totalQty: Number(r.total_qty),
     displayTotal: Number(r.display_total ?? 0),
+    damagedTotal: Number(r.damaged_total ?? 0),
     isLowStock: Boolean(r.is_low_stock),
     imagePath: r.image_path,
+    photoPaths: r.photo_paths ?? [],
     active: r.active,
     updatedAt: r.updated_at,
   };
@@ -158,19 +166,22 @@ export interface GodownStock {
   qty: number;
   /** Part of `qty` kept out on display: can't be moved or loaded. */
   displayQty: number;
+  /** Damaged stock kept apart (not part of qty, can't be loaded). */
+  damagedQty: number;
 }
 
 /** Stock per godown for one product — loaded only when asked for. */
 export async function fetchProductStock(productId: string): Promise<GodownStock[]> {
   const rows = unwrap(
-    await getSupabase().from("stock").select("godown_id, qty, display_qty, godowns(name)").eq("product_id", productId),
-  ) as unknown as { godown_id: string; qty: number; display_qty: number; godowns: { name: string } | null }[];
+    await getSupabase().from("stock").select("godown_id, qty, display_qty, damaged_qty, godowns(name)").eq("product_id", productId),
+  ) as unknown as { godown_id: string; qty: number; display_qty: number; damaged_qty: number | null; godowns: { name: string } | null }[];
   return rows
     .map((r) => ({
       godownId: r.godown_id,
       godownName: r.godowns?.name ?? "",
       qty: Number(r.qty),
       displayQty: Number(r.display_qty),
+      damagedQty: Number(r.damaged_qty ?? 0),
     }))
     .sort((a, b) => a.godownName.localeCompare(b.godownName));
 }
