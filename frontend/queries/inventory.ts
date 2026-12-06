@@ -118,26 +118,53 @@ export interface ProductPage {
   next: ProductCursor | null;
 }
 
+/**
+ * One page of products. With one size (or none) this is a single keyset
+ * query. With several sizes, each size is read in turn (in the picked order)
+ * and the page is filled from the next size when one runs out, so results
+ * stay grouped by size and never interleave; the cursor remembers the size.
+ */
 export async function fetchProductPage(f: ProductFilters, cursor: ProductCursor | null, pageSize = PRODUCTS_PAGE_SIZE): Promise<ProductPage> {
+  if (f.sizeIds.length <= 1) {
+    const rows = await fetchRows(f, f.sizeIds[0] ?? null, cursor, pageSize);
+    markSynced(false);
+    const last = rows[rows.length - 1];
+    return { rows, next: rows.length === pageSize && last ? { code: last.tileCodeNorm, id: last.id } : null };
+  }
+  const found = cursor?.size ? f.sizeIds.indexOf(cursor.size) : 0;
+  const start = Math.max(found, 0);
+  const rows: ProductRow[] = [];
+  for (let i = start; i < f.sizeIds.length; i++) {
+    const size = f.sizeIds[i]!;
+    const need = pageSize - rows.length;
+    const got = await fetchRows(f, size, i === start && found >= 0 ? cursor : null, need);
+    rows.push(...got);
+    if (got.length === need) {
+      const last = got[got.length - 1]!;
+      markSynced(false);
+      // This size may have more; the next page carries on from here.
+      return { rows, next: { code: last.tileCodeNorm, id: last.id, size } };
+    }
+  }
+  markSynced(false);
+  return { rows, next: null };
+}
+
+async function fetchRows(f: ProductFilters, sizeId: string | null, cursor: ProductCursor | null, limit: number): Promise<ProductRow[]> {
   let q = getSupabase()
     .from("products")
     .select(PRODUCT_COLUMNS)
     .eq("active", f.status === "active");
   if (f.companyId) q = q.eq("company_id", f.companyId);
-  if (f.sizeId) q = q.eq("size_id", f.sizeId);
+  if (sizeId) q = q.eq("size_id", sizeId);
   if (f.unit === "piece") q = q.eq("stock_unit", "piece").is("pieces_per_box", null);
   else if (f.unit === "box_piece") q = q.eq("stock_unit", "piece").not("pieces_per_box", "is", null);
   else if (f.unit) q = q.eq("stock_unit", f.unit);
   if (f.lowOnly) q = q.eq("is_low_stock", true);
   const term = searchTerm(f.q);
   if (term) q = q.ilike("tile_code_norm", likeContains(term));
-  if (cursor) q = q.or(afterCursorFilter(cursor));
-  const rows = (unwrap(
-    await q.order("tile_code_norm").order("id").limit(pageSize),
-  ) as unknown as RawProduct[]).map(toProductRow);
-  markSynced(false);
-  const last = rows[rows.length - 1];
-  return { rows, next: rows.length === pageSize && last ? { code: last.tileCodeNorm, id: last.id } : null };
+  if (cursor && cursor.id) q = q.or(afterCursorFilter(cursor));
+  return (unwrap(await q.order("tile_code_norm").order("id").limit(limit)) as unknown as RawProduct[]).map(toProductRow);
 }
 
 /** Products for the current filters, 10 at a time. */

@@ -7,6 +7,7 @@ import { AlertTriangle, ArrowLeft, Building2, ChevronDown, Pencil, RefreshCw, Se
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { SizePicker } from "@/frontend/components/inventory/size-picker";
 import { ProductThumb } from "@/frontend/components/products/product-thumb";
 import { Badge } from "@/frontend/components/ui/badge";
 import { Button } from "@/frontend/components/ui/button";
@@ -24,6 +25,7 @@ import {
   formatQty,
   productFiltersFromParams,
   productFiltersToParams,
+  sizeFromSearch,
   type ProductFilters,
 } from "@/shared/catalog";
 import { normalizeText } from "@/shared/inventory-upload";
@@ -54,18 +56,22 @@ export function CompanyInventory({ area }: Props) {
     [pathname],
   );
 
-  const showProducts = Boolean(filters.companyId || filters.q.trim());
+  const showProducts = Boolean(filters.companyId || filters.q.trim() || filters.sizeIds.length);
   return showProducts ? (
     <ProductList area={area} filters={filters} setFilters={setFilters} />
   ) : (
-    <CompanyPicker onPick={(companyId) => setFilters({ ...EMPTY_PRODUCT_FILTERS, companyId }, true)} onSearchAll={(q) => setFilters({ ...EMPTY_PRODUCT_FILTERS, q }, true)} />
+    <CompanyPicker
+      onPick={(companyId) => setFilters({ ...EMPTY_PRODUCT_FILTERS, companyId }, true)}
+      onSearchAll={(q, sizeId) => setFilters({ ...EMPTY_PRODUCT_FILTERS, ...(sizeId ? { sizeIds: [sizeId] } : { q }) }, true)}
+    />
   );
 }
 
 // ── Step 1: choose a company ─────────────────────────────────────────────
 
-function CompanyPicker({ onPick, onSearchAll }: { onPick: (id: string) => void; onSearchAll: (q: string) => void }) {
+function CompanyPicker({ onPick, onSearchAll }: { onPick: (id: string) => void; onSearchAll: (q: string, sizeId?: string) => void }) {
   const companies = useMasterList("companies");
+  const sizes = useMasterList("sizes");
   const [find, setFind] = useState("");
   const [code, setCode] = useState("");
   const list = (companies.data ?? []).filter((c) => c.status === "active" && normalizeText(c.name).includes(normalizeText(find)));
@@ -81,13 +87,14 @@ function CompanyPicker({ onPick, onSearchAll }: { onPick: (id: string) => void; 
         className="flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (code.trim()) onSearchAll(code.trim());
+          // A size such as "2x2" searches that size; anything else is a tile code.
+          if (code.trim()) onSearchAll(code.trim(), sizeFromSearch(code, sizes.data ?? [])?.id);
         }}
       >
         <label htmlFor="search-all" className="sr-only">
-          Find a tile code in every company
+          Find a tile code or size in every company
         </label>
-        <Input id="search-all" className="h-12 text-base" placeholder="Find a tile code in every company" value={code} onChange={(e) => setCode(e.target.value)} />
+        <Input id="search-all" className="h-12 text-base" placeholder="Find a tile code or size (e.g. 2x2) in every company" value={code} onChange={(e) => setCode(e.target.value)} />
         <Button type="submit" size="lg" disabled={!code.trim()}>
           <Search className="size-5" aria-hidden /> Find
         </Button>
@@ -140,6 +147,10 @@ function CompanyPicker({ onPick, onSearchAll }: { onPick: (id: string) => void; 
 function ProductList({ area, filters, setFilters }: { area: Props["area"]; filters: ProductFilters; setFilters: (f: ProductFilters, push?: boolean) => void }) {
   const companies = useMasterList("companies");
   const sizes = useMasterList("sizes");
+  const activeSizes = useMemo(
+    () => (sizes.data ?? []).filter((s) => s.status === "active" || filters.sizeIds.includes(s.id)),
+    [sizes.data, filters.sizeIds],
+  );
   const company = companies.data?.find((c) => c.id === filters.companyId);
 
   // Debounced search box; adopts outside changes (Back, Clear) during render.
@@ -159,7 +170,16 @@ function ProductList({ area, filters, setFilters }: { area: Props["area"]; filte
   const products = useProducts(filters);
   const rows = products.data?.pages.flatMap((p) => p.rows) ?? [];
   const [openId, setOpenId] = useState<string | null>(null);
-  const filtered = Boolean(filters.sizeId || filters.unit || filters.lowOnly || filters.q.trim() || filters.status === "inactive");
+  // Typing a size (e.g. "2x2") in the tile-code box offers the size filter instead.
+  const typedSize = sizeFromSearch(q, activeSizes);
+  const pickTypedSize = () => {
+    if (!typedSize) return;
+    const ids = filters.sizeIds.includes(typedSize.id) ? filters.sizeIds : [...filters.sizeIds, typedSize.id];
+    setQ("");
+    setFilters({ ...filters, q: "", sizeIds: activeSizes.filter((s) => ids.includes(s.id)).map((s) => s.id) });
+  };
+  const grouped = filters.sizeIds.length > 1;
+  const filtered = Boolean(filters.sizeIds.length || filters.unit || filters.lowOnly || filters.q.trim() || filters.status === "inactive");
 
   return (
     <div className="flex flex-col gap-4">
@@ -173,22 +193,32 @@ function ProductList({ area, filters, setFilters }: { area: Props["area"]; filte
       <Card className="flex flex-col gap-3 p-4">
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted" aria-hidden />
-          <Input aria-label="Search tile code" className="h-12 pl-10 text-base" placeholder="Search tile code" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Input
+            aria-label="Search tile code"
+            className="h-12 pl-10 text-base"
+            placeholder="Search tile code"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && typedSize) {
+                e.preventDefault();
+                pickTypedSize();
+              }
+            }}
+          />
           {q && (
             <button type="button" aria-label="Clear search" onClick={() => setQ("")} className="absolute top-1/2 right-2 -translate-y-1/2 rounded-control p-2 text-muted hover:bg-surface-muted">
               <X className="size-4" aria-hidden />
             </button>
           )}
         </div>
+        {typedSize && (
+          <Button variant="outline" size="sm" className="self-start" onClick={pickTypedSize}>
+            <Search className="size-4" aria-hidden /> Show size {typedSize.label}
+          </Button>
+        )}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Select aria-label="Size" className="h-11" value={filters.sizeId} onChange={(e) => setFilters({ ...filters, sizeId: e.target.value })}>
-            <option value="">All sizes</option>
-            {sizes.data?.filter((s) => s.status === "active").map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
-              </option>
-            ))}
-          </Select>
+          <SizePicker sizes={activeSizes} value={filters.sizeIds} onChange={(sizeIds) => setFilters({ ...filters, sizeIds })} />
           <Select aria-label="Unit" className="h-11" value={filters.unit} onChange={(e) => setFilters({ ...filters, unit: e.target.value as ProductFilters["unit"] })}>
             <option value="">All units</option>
             {(["box_piece", "box", "piece", "bag"] as const).map((u) => (
@@ -239,11 +269,16 @@ function ProductList({ area, filters, setFilters }: { area: Props["area"]; filte
         </p>
       ) : (
         <>
-          <ul className="flex flex-col gap-2" aria-label="Tiles">
-            {rows.map((p) => (
-              <ProductItem key={p.id} product={p} area={area} showCompany={!filters.companyId} open={openId === p.id} onToggle={() => setOpenId(openId === p.id ? null : p.id)} />
-            ))}
-          </ul>
+          {(grouped ? groupBySize(rows) : [{ sizeLabel: "", rows }]).map((g, i) => (
+            <section key={`${g.sizeLabel}-${i}`} className="flex flex-col gap-2">
+              {grouped && <h2 className="pt-1 text-sm font-semibold text-muted">Size {g.sizeLabel}</h2>}
+              <ul className="flex flex-col gap-2" aria-label={grouped ? `Tiles of size ${g.sizeLabel}` : "Tiles"}>
+                {g.rows.map((p) => (
+                  <ProductItem key={p.id} product={p} area={area} showCompany={!filters.companyId} open={openId === p.id} onToggle={() => setOpenId(openId === p.id ? null : p.id)} />
+                ))}
+              </ul>
+            </section>
+          ))}
           <div className="flex flex-col items-center gap-2 py-2">
             <p className="text-sm text-muted" aria-live="polite">
               Showing {rows.length} {rows.length === 1 ? "tile" : "tiles"}
@@ -260,6 +295,17 @@ function ProductList({ area, filters, setFilters }: { area: Props["area"]; filte
       )}
     </div>
   );
+}
+
+/** Rows come grouped by size already (one size at a time); split them into runs. */
+function groupBySize(rows: ProductRow[]): { sizeLabel: string; rows: ProductRow[] }[] {
+  const groups: { sizeId: string; sizeLabel: string; rows: ProductRow[] }[] = [];
+  for (const r of rows) {
+    const last = groups[groups.length - 1];
+    if (last && last.sizeId === r.sizeId) last.rows.push(r);
+    else groups.push({ sizeId: r.sizeId, sizeLabel: r.sizeLabel, rows: [r] });
+  }
+  return groups;
 }
 
 function ProductItem({ product: p, area, showCompany, open, onToggle }: { product: ProductRow; area: Props["area"]; showCompany: boolean; open: boolean; onToggle: () => void }) {

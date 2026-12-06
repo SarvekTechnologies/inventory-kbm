@@ -12,7 +12,7 @@ import { useDebouncedValue } from "@/frontend/hooks/use-debounced-value";
 import { useProducts, type ProductRow } from "@/frontend/queries/inventory";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { productImageUrl } from "@/frontend/queries/product-photos";
-import { EMPTY_PRODUCT_FILTERS } from "@/shared/catalog";
+import { EMPTY_PRODUCT_FILTERS, sizeFromSearch } from "@/shared/catalog";
 
 /**
  * Find one tile: choose the company (optional), type part of the tile
@@ -20,11 +20,14 @@ import { EMPTY_PRODUCT_FILTERS } from "@/shared/catalog";
  */
 export function ProductFinder({ onPick, autoFocus }: { onPick: (p: ProductRow) => void; autoFocus?: boolean }) {
   const companies = (useMasterList("companies").data ?? []).filter((c) => c.status === "active");
+  const sizes = useMasterList("sizes").data ?? [];
   const [companyId, setCompanyId] = useState("");
   const [q, setQ] = useState("");
   const debouncedQ = useDebouncedValue(q, 300);
   const enabled = Boolean(companyId || debouncedQ.trim());
-  const products = useProducts({ ...EMPTY_PRODUCT_FILTERS, companyId, q: debouncedQ }, enabled);
+  // A typed size such as "2x2" shows that size's tiles rather than matching tile codes.
+  const size = sizeFromSearch(debouncedQ, sizes);
+  const products = useProducts({ ...EMPTY_PRODUCT_FILTERS, companyId, ...(size ? { sizeIds: [size.id] } : { q: debouncedQ }) }, enabled);
   const rows = products.data?.pages.flatMap((p) => p.rows) ?? [];
 
   return (
@@ -43,7 +46,7 @@ export function ProductFinder({ onPick, autoFocus }: { onPick: (p: ProductRow) =
           <Input
             aria-label="Tile code"
             className="h-12 pl-10 text-base"
-            placeholder="Type the tile code"
+            placeholder="Type the tile code or size"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             autoFocus={autoFocus}

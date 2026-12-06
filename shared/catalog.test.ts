@@ -7,18 +7,36 @@ import {
   productFiltersFromParams,
   productFiltersToParams,
   searchTerm,
+  sizeFromSearch,
 } from "./catalog";
 
 const ID = "3f2b8c1e-1d2a-4c5b-9e8f-0a1b2c3d4e5f";
+const ID2 = "9a8b7c6d-1d2a-4c5b-9e8f-0a1b2c3d4e5f";
 
 describe("product filters in the URL", () => {
   it("round-trips valid filters", () => {
-    const f = { ...EMPTY_PRODUCT_FILTERS, companyId: ID, q: "abc", sizeId: ID, unit: "box_piece" as const, lowOnly: true };
+    const f = { ...EMPTY_PRODUCT_FILTERS, companyId: ID, q: "abc", sizeIds: [ID, ID2], unit: "box_piece" as const, lowOnly: true };
     expect(productFiltersFromParams(productFiltersToParams(f), false)).toEqual(f);
   });
   it("drops invalid ids and units", () => {
     const f = productFiltersFromParams(new URLSearchParams("company=1;drop&size=x&unit=sqft&low=yes"), false);
     expect(f).toEqual(EMPTY_PRODUCT_FILTERS);
+  });
+  it("reads several sizes, drops bad and repeated ones", () => {
+    const f = productFiltersFromParams(new URLSearchParams(`size=${ID},x,${ID2.toUpperCase()},${ID}`), false);
+    expect(f.sizeIds).toEqual([ID, ID2]);
+    expect(productFiltersToParams(f).get("size")).toBe(`${ID},${ID2}`);
+  });
+  it("finds a size typed in the search box", () => {
+    const sizes = [
+      { id: "a", label: "2x2" },
+      { id: "b", label: "12x18" },
+    ];
+    expect(sizeFromSearch("2 X 2", sizes)?.id).toBe("a");
+    expect(sizeFromSearch("12*18", sizes)?.id).toBe("b");
+    expect(sizeFromSearch("2x4", sizes)).toBeNull();
+    expect(sizeFromSearch("AT2x2", sizes)).toBeNull();
+    expect(sizeFromSearch("", sizes)).toBeNull();
   });
   it("only admins can ask for products no longer sold", () => {
     const p = new URLSearchParams("status=inactive");

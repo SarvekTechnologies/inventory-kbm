@@ -287,3 +287,13 @@ No database change; existing stock is untouched (it is stored in pieces).
   - dashboard TEST Atom row: 237 pcs / 3 boxes / 5 bags in godowns, Sq. Ft. as info;
   - new slip with TEST-BAG-1 asks for Bags only (not saved).
 - All TEST data was kept (TEST-BOX-1 and TEST-BAG-1 are new TEST items).
+
+## Search inventory by size (2026-12-06)
+
+- No migration: size is already its own column (`products.size_id`), indexed by `products_company_size_idx (company_id, size_id, tile_code_norm, id)` and `products_size_fk_idx`.
+- Filters: `ProductFilters.sizeIds` (several sizes, at most 12); URL `size=id1,id2` (bad and repeated ids dropped).
+- Query: one size = one keyset query as before. Several sizes = read one size at a time in the picked (natural) order and fill the page from the next size; the cursor carries the size, so "Load more" goes on correctly and sizes never interleave. Excel export uses the same paging.
+- App: the Size select in the inventory filter row is now a multi-size picker (same look; type-a-size box, tick per size, "All sizes"). With several sizes, results show a small "Size 2x2" heading per group. Size combines with company, tile code, unit, low stock and status.
+  - Typing a size (2x2, 2 X 2, 12*18) on the Inventory start page searches that size in every company; in the tile-code box it offers "Show size 2x4" (Enter applies it). The slip "Add a tile" finder treats a typed size as a size filter.
+- Checks: 125 unit tests and 299 DB tests pass; `next build` is OK.
+- Browser run as admin (read only): "2 X 2" on the start page → 2x2 tiles from every company; 2x2 + 2x4 → 26 + 43 = 69 tiles over 7 pages of "Load more", no repeats, one size switch (matches DB counts); TEST Atom + 2x4 + 2x2 → 2x4 group then 2x2 group; TEST Atom + "TA" + 2x4 → TA-101..103. The slip finder change was not clicked through in the browser.
