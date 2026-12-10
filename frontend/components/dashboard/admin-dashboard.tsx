@@ -134,12 +134,20 @@ export function AdminDashboard() {
           if (row.length === 2) {
             return (
               <div key={row.join("-")} className="grid gap-5 lg:grid-cols-2">
-                {row.map((id) => renderSection(id))}
+                {row.map((id) => (
+                  <div key={id} className="min-w-0">
+                    {renderSection(id)}
+                  </div>
+                ))}
               </div>
             );
           }
           const id = row[0]!;
-          return <div key={id}>{renderSection(id)}</div>;
+          return (
+            <div key={id} className="min-w-0">
+              {renderSection(id)}
+            </div>
+          );
         })
       )}
 
