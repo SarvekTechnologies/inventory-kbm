@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowLeft, ExternalLink, FileText, ImageOff, Pencil, Zoo
 import Link from "next/link";
 import { useState } from "react";
 import { showQty } from "@/frontend/components/products/stock-actions";
-import { SlipBoxSummaryCard } from "@/frontend/components/slips/slip-box-summary";
+import { GodownBoxSummaryTable } from "@/frontend/components/slips/slip-box-summary";
 import { SlipEditor } from "@/frontend/components/slips/slip-editor";
 import { SlipStatusBadge, fmtDateTime } from "@/frontend/components/slips/slip-status-badge";
 import { Button } from "@/frontend/components/ui/button";
@@ -212,16 +212,6 @@ function Attachment({ slip: s }: { slip: SlipDetail }) {
 }
 
 function Lines({ slip: s }: { slip: SlipDetail }) {
-  const summary = summarizeSlipQuantities(
-    s.lines.map((l) => ({
-      godownId: l.godownId,
-      godownName: l.godownName,
-      stockUnit: l.stockUnit,
-      unit: l.unit,
-      piecesPerBox: l.piecesPerBox,
-      qty: l.qty,
-    })),
-  );
   return (
     <Card>
       <CardHeader>
@@ -231,33 +221,30 @@ function Lines({ slip: s }: { slip: SlipDetail }) {
         {s.lines.length === 0 ? (
           <p className="text-muted">{s.attachmentPath ? "No tiles typed in yet. The admin adds them from the uploaded slip." : "No tiles."}</p>
         ) : (
-          <>
-            <ol className="divide-y divide-border">
-              {s.lines.map((l) => (
-                <li key={l.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2.5">
-                  <span>
-                    <span className="font-semibold">
-                      {l.lineNo}. {l.tileCode}
-                    </span>
-                    <span className="block text-sm text-muted">
-                      {l.companyName} · {l.sizeLabel} · {l.godownName}
-                    </span>
+          <ol className="divide-y divide-border">
+            {s.lines.map((l) => (
+              <li key={l.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2.5">
+                <span>
+                  <span className="font-semibold">
+                    {l.lineNo}. {l.tileCode}
                   </span>
-                  <span className="text-right font-semibold tabular-nums">
-                    {l.unit === "piece" && l.piecesPerBox ? (
-                      <>
-                        {formatBoxes(l.qty, l.piecesPerBox)}
-                        <span className="block text-sm font-normal text-muted">{formatQty(l.qty, "piece")}</span>
-                      </>
-                    ) : (
-                      formatQty(l.qty, l.unit)
-                    )}
+                  <span className="block text-sm text-muted">
+                    {l.companyName} · {l.sizeLabel} · {l.godownName}
                   </span>
-                </li>
-              ))}
-            </ol>
-            <SlipBoxSummaryCard summary={summary} className="mt-4" />
-          </>
+                </span>
+                <span className="text-right font-semibold tabular-nums">
+                  {l.unit === "piece" && l.piecesPerBox ? (
+                    <>
+                      {formatBoxes(l.qty, l.piecesPerBox)}
+                      <span className="block text-sm font-normal text-muted">{formatQty(l.qty, "piece")}</span>
+                    </>
+                  ) : (
+                    formatQty(l.qty, l.unit)
+                  )}
+                </span>
+              </li>
+            ))}
+          </ol>
         )}
       </CardContent>
     </Card>
@@ -273,14 +260,28 @@ function Actions({ slip: s, area, onEdit }: { slip: SlipDetail; area: "admin" | 
   const [error, setError] = useState<string | null>(null);
 
   const admin = area === "admin";
+  const canFinalize = admin && (s.status === "submitted" || s.status === "draft") && s.lines.length > 0;
   const stock = useSlipStock(
     s.lines.map((l) => l.productId),
-    confirm === "finalize",
+    canFinalize || confirm === "finalize",
   );
   const preview = stock.data ? deductionSummary(s.lines, stock.data) : null;
-  const previewShort = preview?.some((r) => r.short) ?? false;
+  const shortRows = preview?.filter((r) => r.short) ?? [];
+  const previewShort = shortRows.length > 0;
+  const shortGodownIds = new Set(shortRows.map((r) => r.godownId));
+  const boxSummary = summarizeSlipQuantities(
+    s.lines.map((l) => ({
+      godownId: l.godownId,
+      godownName: l.godownName,
+      stockUnit: l.stockUnit,
+      unit: l.unit,
+      piecesPerBox: l.piecesPerBox,
+      qty: l.qty,
+    })),
+  );
+
   const available: SlipAction[] = [];
-  if (admin && (s.status === "submitted" || s.status === "draft") && s.lines.length > 0) available.push("finalize");
+  if (canFinalize) available.push("finalize");
   if (s.status === "draft") available.push("submit");
   if (admin && s.status === "submitted") available.push("reject");
   if (s.status === "draft" || s.status === "submitted") available.push("cancel");
@@ -301,10 +302,36 @@ function Actions({ slip: s, area, onEdit }: { slip: SlipDetail; area: "admin" | 
     }
   }
 
-  if (available.length === 0 && !onEdit) return null;
+  if (available.length === 0 && !onEdit && s.lines.length === 0) return null;
   const c = confirm ? CONFIRM[confirm] : null;
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
+      {s.lines.length > 0 && (
+        <GodownBoxSummaryTable
+          summary={boxSummary}
+          shortGodownIds={canFinalize ? shortGodownIds : undefined}
+          subtitle={canFinalize ? "Boxes to be deducted from each godown on finalization." : "Total boxes grouped by godown."}
+        />
+      )}
+      {canFinalize && previewShort && (
+        <div role="alert" className="flex flex-col gap-1.5 rounded-control border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">
+          <p className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="size-4 shrink-0" aria-hidden />
+            Insufficient godown stock — edit the slip or receive stock before finalizing:
+          </p>
+          <ul className="list-inside list-disc tabular-nums">
+            {shortRows.map((r) => {
+              const p = { unit: r.unit, piecesPerBox: r.piecesPerBox };
+              return (
+                <li key={`${r.productId}-${r.godownId}`}>
+                  <strong>{r.tileCode}</strong> in {r.godownName}: need {r.take !== null ? showQty(r.take, p) : "?"}, only {showQty(r.available, p)} free
+                  {r.after !== null ? ` (short by ${showQty(-r.after, p)})` : ""}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       {error && (
         <div role="alert" className="flex flex-col gap-2 rounded-control bg-danger-soft px-4 py-3 text-danger">
           <p className="flex items-center gap-2 font-medium">
@@ -322,18 +349,30 @@ function Actions({ slip: s, area, onEdit }: { slip: SlipDetail; area: "admin" | 
           )}
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
-        {available.map((a) => (
-          <Button key={a} size="lg" variant={a === "finalize" || a === "submit" ? "primary" : "outline"} className={CONFIRM[a].danger ? "text-danger" : undefined} onClick={() => setConfirm(a)}>
-            {CONFIRM[a].button}
-          </Button>
-        ))}
-        {onEdit && (
-          <Button size="lg" variant="outline" onClick={onEdit}>
-            <Pencil className="size-4" aria-hidden /> {s.lines.length === 0 && admin ? "Type in the tiles" : "Edit slip"}
-          </Button>
-        )}
-      </div>
+      {(available.length > 0 || Boolean(onEdit)) && (
+        <div className="flex flex-wrap gap-2">
+          {available.map((a) => (
+            <Button
+              key={a}
+              size="lg"
+              variant={a === "finalize" || a === "submit" ? "primary" : "outline"}
+              className={CONFIRM[a].danger ? "text-danger" : undefined}
+              disabled={a === "finalize" && (stock.isPending || previewShort)}
+              onClick={() => {
+                if (a === "finalize") void stock.refetch();
+                setConfirm(a);
+              }}
+            >
+              {CONFIRM[a].button}
+            </Button>
+          ))}
+          {onEdit && (
+            <Button size="lg" variant="outline" onClick={onEdit}>
+              <Pencil className="size-4" aria-hidden /> {s.lines.length === 0 && admin ? "Type in the tiles" : "Edit slip"}
+            </Button>
+          )}
+        </div>
+      )}
       <Dialog
         open={Boolean(confirm)}
         onClose={() => setConfirm(null)}
@@ -358,7 +397,17 @@ function Actions({ slip: s, area, onEdit }: { slip: SlipDetail; area: "admin" | 
           )
         }
       >
-        {confirm === "finalize" && <DeductionPreview loading={stock.isPending} error={stock.error?.message ?? null} rows={preview} />}
+        {confirm === "finalize" && (
+          <div className="flex flex-col gap-4">
+            <GodownBoxSummaryTable
+              summary={boxSummary}
+              shortGodownIds={shortGodownIds}
+              title="Godown-wise deduction summary"
+              compact
+            />
+            <DeductionPreview loading={stock.isPending} error={stock.error?.message ?? null} rows={preview} />
+          </div>
+        )}
         {c?.reason && (
           <Field id="slip-reason" label="Reason">
             <Textarea id="slip-reason" data-autofocus className="text-base" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />

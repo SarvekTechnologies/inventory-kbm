@@ -1,8 +1,8 @@
 "use client";
 
-import { Boxes, Warehouse } from "lucide-react";
+import { AlertTriangle, Boxes, Warehouse } from "lucide-react";
 import { Badge } from "@/frontend/components/ui/badge";
-import { Card } from "@/frontend/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/frontend/components/ui/card";
 import { cn } from "@/frontend/lib/cn";
 import { formatNumber } from "@/shared/catalog";
 import type { SlipBoxSummary, SlipGodownSummary } from "@/shared/slips";
@@ -26,7 +26,7 @@ function formatGodownTotals(g: SlipGodownSummary): string {
 
 /**
  * Clean, compact, mobile-responsive Total Boxes & godown-wise breakdown card
- * used in both SlipEditor (sticky live updates) and SlipView.
+ * used in SlipEditor (sticky live updates).
  */
 export function SlipBoxSummaryCard({
   summary,
@@ -98,6 +98,120 @@ export function SlipBoxSummaryCard({
           ))}
         </ul>
       )}
+    </Card>
+  );
+}
+
+/**
+ * Compact Godown-wise Total Box Summary table displayed on the slip details
+ * page immediately before "Finalize and take out stock" and inside the finalize
+ * confirmation modal.
+ */
+export function GodownBoxSummaryTable({
+  summary,
+  shortGodownIds,
+  title = "Godown-wise Total Box Summary",
+  subtitle,
+  compact = false,
+}: {
+  summary: SlipBoxSummary;
+  shortGodownIds?: Set<string>;
+  title?: string;
+  subtitle?: string;
+  compact?: boolean;
+}) {
+  if (summary.byGodown.length === 0) return null;
+
+  const grandExtras = [
+    summary.totalLoosePieces > 0
+      ? `+ ${formatNumber(summary.totalLoosePieces)} ${summary.totalLoosePieces === 1 ? "pc" : "pcs"}`
+      : null,
+    summary.totalBags > 0 ? `${formatNumber(summary.totalBags)} ${summary.totalBags === 1 ? "Bag" : "Bags"}` : null,
+    summary.totalSinglePieces > 0
+      ? `${formatNumber(summary.totalSinglePieces)} single ${summary.totalSinglePieces === 1 ? "pc" : "pcs"}`
+      : null,
+  ].filter(Boolean);
+
+  const tableContent = (
+    <div className="overflow-x-auto rounded-control border border-border">
+      <table className="w-full text-left text-sm" aria-label={title}>
+        <thead className="border-b border-border bg-surface-muted/50 text-xs text-muted uppercase">
+          <tr>
+            <th className="px-3 py-2 font-medium">Godown</th>
+            <th className="px-3 py-2 text-right font-medium">Total Boxes</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border bg-surface">
+          {summary.byGodown.map((g) => {
+            const isShort = Boolean(shortGodownIds?.has(g.godownId));
+            const rowExtras = [
+              g.loosePieces > 0 ? `+ ${formatNumber(g.loosePieces)} ${g.loosePieces === 1 ? "pc" : "pcs"}` : null,
+              g.bags > 0 ? `${formatNumber(g.bags)} ${g.bags === 1 ? "Bag" : "Bags"}` : null,
+              g.singlePieces > 0 ? `${formatNumber(g.singlePieces)} single ${g.singlePieces === 1 ? "pc" : "pcs"}` : null,
+            ].filter(Boolean);
+            return (
+              <tr key={g.godownId} className={isShort ? "bg-danger-soft/50" : undefined}>
+                <td className="px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Warehouse className="size-4 shrink-0 text-muted" aria-hidden />
+                    <span className="font-medium text-foreground">{g.godownName}</span>
+                    {isShort && (
+                      <Badge tone="danger">
+                        <AlertTriangle className="size-3" aria-hidden /> Insufficient stock
+                      </Badge>
+                    )}
+                  </div>
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">
+                  <span className="font-semibold text-foreground">{formatNumber(g.boxes)}</span>
+                  {rowExtras.length > 0 && (
+                    <span className="ml-1.5 text-xs text-muted">({rowExtras.join(" · ")})</span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot className="border-t-2 border-border bg-surface-muted/40">
+          <tr>
+            <td className="px-3 py-2.5 font-semibold text-foreground">Grand Total</td>
+            <td className="px-3 py-2.5 text-right font-semibold text-primary tabular-nums">
+              <span>
+                {formatNumber(summary.totalBoxes)} {summary.totalBoxes === 1 ? "Box" : "Boxes"}
+              </span>
+              {grandExtras.length > 0 && (
+                <span className="block text-xs font-medium text-muted">{grandExtras.join(" · ")}</span>
+              )}
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+
+  if (compact) {
+    return (
+      <div className="flex flex-col gap-2">
+        <h3 className="font-semibold text-foreground">{title}</h3>
+        {tableContent}
+      </div>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <CardTitle>{title}</CardTitle>
+            {subtitle && <p className="mt-0.5 text-xs text-muted">{subtitle}</p>}
+          </div>
+          <Badge tone="info" className="tabular-nums">
+            {formatNumber(summary.totalBoxes)} {summary.totalBoxes === 1 ? "Box" : "Boxes"}
+          </Badge>
+        </div>
+      </CardHeader>
+      <CardContent>{tableContent}</CardContent>
     </Card>
   );
 }
