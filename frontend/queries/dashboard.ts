@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { unwrap } from "@/frontend/lib/db-errors";
 import { getSupabase } from "@/frontend/lib/supabase";
 import { groupLowStockAlerts, type LowStockAlertItem, type LowStockSizeGroup, type StockUnit } from "@/shared/catalog";
+import type { SlipStatus } from "@/shared/slips";
 
 /**
  * Admin dashboard reads: consolidated RPCs so the dashboard loads in 3
@@ -163,6 +164,298 @@ export function useLowStockAlerts() {
         lowStockThreshold: Number(r.low_stock_threshold),
       }));
       return { items, groups: groupLowStockAlerts(items) };
+    },
+  });
+}
+
+// ── Today's Loading Slips & Admin Finalization History ───────────────────
+
+export interface TodaySlipLine {
+  lineNo: number;
+  productId: string;
+  tileCode: string;
+  companyName: string;
+  sizeLabel: string;
+  godownId: string;
+  godownName: string;
+  stockUnit: StockUnit;
+  piecesPerBox: number | null;
+  qty: number;
+  unit: StockUnit;
+  qtyStockUnit: number | null;
+}
+
+export interface TodaySlipRecord {
+  id: string;
+  slipNo: string;
+  status: SlipStatus;
+  source: "manual" | "upload";
+  customerName: string | null;
+  vehicleNo: string | null;
+  createdAt: string;
+  createdBy: string;
+  createdByName: string | null;
+  finalizedAt: string | null;
+  finalizedBy: string | null;
+  finalizedByName: string | null;
+  hasAttachment: boolean;
+  lines: TodaySlipLine[];
+}
+
+export interface AdminFinalizationActivity {
+  adminId: string | null;
+  adminName: string;
+  slipsFinalized: number;
+  boxesFinalized: number;
+  loosePcsFinalized: number;
+  bagsFinalized: number;
+  lastFinalizedAt: string | null;
+}
+
+export interface TodaySlipsSummary {
+  istDate: string;
+  createdToday: number;
+  finalizedToday: number;
+  pendingSlips: number;
+  waitingSlips: number;
+  boxesLoadedToday: number;
+  loosePcsLoadedToday: number;
+  bagsLoadedToday: number;
+  singlePcsLoadedToday: number;
+  boxesFinalizedToday: number;
+  loosePcsFinalizedToday: number;
+  bagsFinalizedToday: number;
+  singlePcsFinalizedToday: number;
+  adminActivity: AdminFinalizationActivity[];
+  todaySlips: TodaySlipRecord[];
+}
+
+interface RawTodaySlipSummary {
+  ist_date: string;
+  created_today: number;
+  finalized_today: number;
+  pending_slips: number;
+  waiting_slips: number;
+  boxes_loaded_today: number;
+  loose_pcs_loaded_today: number;
+  bags_loaded_today: number;
+  single_pcs_loaded_today: number;
+  boxes_finalized_today: number;
+  loose_pcs_finalized_today: number;
+  bags_finalized_today: number;
+  single_pcs_finalized_today: number;
+  admin_activity: {
+    admin_id: string | null;
+    admin_name: string;
+    slips_finalized: number;
+    boxes_finalized: number;
+    loose_pcs_finalized: number;
+    bags_finalized: number;
+    last_finalized_at: string | null;
+  }[];
+  today_slips: {
+    id: string;
+    slip_no: string;
+    status: SlipStatus;
+    source: "manual" | "upload";
+    customer_name: string | null;
+    vehicle_no: string | null;
+    created_at: string;
+    created_by: string;
+    created_by_name: string | null;
+    finalized_at: string | null;
+    finalized_by: string | null;
+    finalized_by_name: string | null;
+    has_attachment: boolean;
+    lines: {
+      line_no: number;
+      product_id: string;
+      tile_code: string;
+      company_name: string;
+      size_label: string;
+      godown_id: string;
+      godown_name: string;
+      stock_unit: StockUnit;
+      pieces_per_box: number | null;
+      qty: number;
+      unit: StockUnit;
+      qty_stock_unit: number | null;
+    }[];
+  }[];
+}
+
+export function useTodaySlipsSummary() {
+  return useQuery({
+    queryKey: ["dashboard", "today-slips-summary"],
+    staleTime: 30_000,
+    queryFn: async (): Promise<TodaySlipsSummary> => {
+      const raw = unwrap(await getSupabase().rpc("today_slips_summary")) as unknown as RawTodaySlipSummary;
+      return {
+        istDate: raw.ist_date,
+        createdToday: Number(raw.created_today ?? 0),
+        finalizedToday: Number(raw.finalized_today ?? 0),
+        pendingSlips: Number(raw.pending_slips ?? 0),
+        waitingSlips: Number(raw.waiting_slips ?? 0),
+        boxesLoadedToday: Number(raw.boxes_loaded_today ?? 0),
+        loosePcsLoadedToday: Number(raw.loose_pcs_loaded_today ?? 0),
+        bagsLoadedToday: Number(raw.bags_loaded_today ?? 0),
+        singlePcsLoadedToday: Number(raw.single_pcs_loaded_today ?? 0),
+        boxesFinalizedToday: Number(raw.boxes_finalized_today ?? 0),
+        loosePcsFinalizedToday: Number(raw.loose_pcs_finalized_today ?? 0),
+        bagsFinalizedToday: Number(raw.bags_finalized_today ?? 0),
+        singlePcsFinalizedToday: Number(raw.single_pcs_finalized_today ?? 0),
+        adminActivity: (raw.admin_activity ?? []).map((a) => ({
+          adminId: a.admin_id,
+          adminName: a.admin_name,
+          slipsFinalized: Number(a.slips_finalized ?? 0),
+          boxesFinalized: Number(a.boxes_finalized ?? 0),
+          loosePcsFinalized: Number(a.loose_pcs_finalized ?? 0),
+          bagsFinalized: Number(a.bags_finalized ?? 0),
+          lastFinalizedAt: a.last_finalized_at,
+        })),
+        todaySlips: (raw.today_slips ?? []).map((s) => ({
+          id: s.id,
+          slipNo: s.slip_no,
+          status: s.status,
+          source: s.source,
+          customerName: s.customer_name,
+          vehicleNo: s.vehicle_no,
+          createdAt: s.created_at,
+          createdBy: s.created_by,
+          createdByName: s.created_by_name,
+          finalizedAt: s.finalized_at,
+          finalizedBy: s.finalized_by,
+          finalizedByName: s.finalized_by_name,
+          hasAttachment: Boolean(s.has_attachment),
+          lines: (s.lines ?? []).map((l) => ({
+            lineNo: Number(l.line_no),
+            productId: l.product_id,
+            tileCode: l.tile_code,
+            companyName: l.company_name,
+            sizeLabel: l.size_label,
+            godownId: l.godown_id,
+            godownName: l.godown_name,
+            stockUnit: l.stock_unit,
+            piecesPerBox: l.pieces_per_box,
+            qty: Number(l.qty),
+            unit: l.unit,
+            qtyStockUnit: l.qty_stock_unit === null ? null : Number(l.qty_stock_unit),
+          })),
+        })),
+      };
+    },
+  });
+}
+
+export interface FinalizationHistoryFilters {
+  fromDate: string;
+  toDate: string;
+  status: "all" | "finalized" | "pending" | "reversed";
+  adminId: string;
+  staffId: string;
+  godownId: string;
+  slipQ: string;
+  productQ: string;
+}
+
+export interface FinalizationHistoryRow {
+  slipId: string;
+  slipNo: string;
+  status: SlipStatus;
+  createdAt: string;
+  createdBy: string;
+  createdByName: string | null;
+  finalizedAt: string | null;
+  finalizedBy: string | null;
+  finalizedByName: string | null;
+  lineNo: number | null;
+  productId: string | null;
+  tileCode: string | null;
+  companyName: string | null;
+  sizeLabel: string | null;
+  stockUnit: StockUnit | null;
+  piecesPerBox: number | null;
+  godownId: string | null;
+  godownName: string | null;
+  qty: number | null;
+  unit: StockUnit | null;
+  qtyStockUnit: number | null;
+  deductedQty: number | null;
+  qtyAfter: number | null;
+  hasAttachment: boolean;
+}
+
+export function useSlipFinalizationHistory(f: FinalizationHistoryFilters, enabled = true) {
+  return useQuery({
+    queryKey: ["dashboard", "finalization-history", f],
+    enabled,
+    staleTime: 30_000,
+    queryFn: async (): Promise<FinalizationHistoryRow[]> => {
+      const rows = unwrap(
+        await getSupabase().rpc("slip_finalization_history", {
+          p_from_date: f.fromDate || undefined,
+          p_to_date: f.toDate || undefined,
+          p_status: f.status,
+          p_admin_id: f.adminId || undefined,
+          p_staff_id: f.staffId || undefined,
+          p_godown_id: f.godownId || undefined,
+          p_slip_q: f.slipQ.trim() || undefined,
+          p_product_q: f.productQ.trim() || undefined,
+          p_limit: 200,
+        }),
+      );
+      return rows.map((r) => ({
+        slipId: r.slip_id,
+        slipNo: r.slip_no,
+        status: r.status as SlipStatus,
+        createdAt: r.created_at,
+        createdBy: r.created_by,
+        createdByName: r.created_by_name,
+        finalizedAt: r.finalized_at,
+        finalizedBy: r.finalized_by,
+        finalizedByName: r.finalized_by_name,
+        lineNo: r.line_no,
+        productId: r.product_id,
+        tileCode: r.tile_code,
+        companyName: r.company_name,
+        sizeLabel: r.size_label,
+        stockUnit: (r.stock_unit as StockUnit | null) ?? null,
+        piecesPerBox: r.pieces_per_box,
+        godownId: r.godown_id,
+        godownName: r.godown_name,
+        qty: r.qty === null ? null : Number(r.qty),
+        unit: (r.unit as StockUnit | null) ?? null,
+        qtyStockUnit: r.qty_stock_unit === null ? null : Number(r.qty_stock_unit),
+        deductedQty: r.deducted_qty === null ? null : Number(r.deducted_qty),
+        qtyAfter: r.qty_after === null ? null : Number(r.qty_after),
+        hasAttachment: Boolean(r.has_attachment),
+      }));
+    },
+  });
+}
+
+export interface ProfileEntry {
+  id: string;
+  fullName: string;
+  role: "admin" | "staff";
+  active: boolean;
+}
+
+export function useProfileDirectory(enabled = true) {
+  return useQuery({
+    queryKey: ["dashboard", "profile-directory"],
+    enabled,
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<ProfileEntry[]> => {
+      const rows = unwrap(
+        await getSupabase().from("profiles").select("id, full_name, role, active").order("full_name"),
+      );
+      return rows.map((r) => ({
+        id: r.id,
+        fullName: r.full_name,
+        role: r.role,
+        active: r.active,
+      }));
     },
   });
 }

@@ -26,6 +26,7 @@ import {
   type DashboardSectionId,
 } from "@/frontend/components/dashboard/dashboard-layout";
 import { LowStockTree } from "@/frontend/components/dashboard/low-stock-tree";
+import { SlipsFinalizationSection } from "@/frontend/components/dashboard/slips-finalization-section";
 import { StockChart } from "@/frontend/components/dashboard/stock-chart";
 import { fmtDateTime } from "@/frontend/components/slips/slip-status-badge";
 import { Badge } from "@/frontend/components/ui/badge";
@@ -290,6 +291,24 @@ export function AdminDashboard() {
           onToggle={() => toggleCollapsed("waitingSlips")}
         >
           <WaitingSlipsList items={o?.recentWaitingSlips} pending={overview.isPending} error={overview.isError ? overview.error.message : null} />
+        </DashboardCard>
+      );
+    }
+
+    if (id === "slipsActivity") {
+      return (
+        <DashboardCard
+          title="Today's slips & finalization summary"
+          subtitle="Today's loading slips, admin finalization tracking, godown deductions, and permanent audit history (IST)"
+          action={
+            <Link href="/admin/slips" className="text-sm font-medium text-primary hover:underline">
+              Manage slips
+            </Link>
+          }
+          collapsed={collapsed}
+          onToggle={() => toggleCollapsed("slipsActivity")}
+        >
+          <SlipsFinalizationSection />
         </DashboardCard>
       );
     }

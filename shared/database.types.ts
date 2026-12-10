@@ -1289,6 +1289,45 @@ export type Database = {
           status: Database["public"]["Enums"]["slip_status"]
         }[]
       }
+      slip_finalization_history: {
+        Args: {
+          p_admin_id?: string
+          p_from_date?: string
+          p_godown_id?: string
+          p_limit?: number
+          p_product_q?: string
+          p_slip_q?: string
+          p_staff_id?: string
+          p_status?: string
+          p_to_date?: string
+        }
+        Returns: {
+          company_name: string | null
+          created_at: string
+          created_by: string
+          created_by_name: string | null
+          deducted_qty: number | null
+          finalized_at: string | null
+          finalized_by: string | null
+          finalized_by_name: string | null
+          godown_id: string | null
+          godown_name: string | null
+          has_attachment: boolean
+          line_no: number | null
+          pieces_per_box: number | null
+          product_id: string | null
+          qty: number | null
+          qty_after: number | null
+          qty_stock_unit: number | null
+          size_label: string | null
+          slip_id: string
+          slip_no: string
+          status: Database["public"]["Enums"]["slip_status"]
+          stock_unit: Database["public"]["Enums"]["stock_unit"] | null
+          tile_code: string | null
+          unit: Database["public"]["Enums"]["stock_unit"] | null
+        }[]
+      }
       submit_slip: {
         Args: { p_slip_id: string; p_version: number }
         Returns: Json
@@ -1300,6 +1339,10 @@ export type Database = {
           p_unit: Database["public"]["Enums"]["stock_unit"]
         }
         Returns: number
+      }
+      today_slips_summary: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
       }
       transfer_stock: {
         Args: {
