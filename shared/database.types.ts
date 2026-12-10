@@ -1093,6 +1093,10 @@ export type Database = {
         }
         Returns: number
       }
+      admin_dashboard_overview: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       approve_damage_report: {
         Args: { p_id: number; p_note?: string; p_version: number }
         Returns: Json
@@ -1132,6 +1136,32 @@ export type Database = {
           products: number
           total_bags: number
           total_boxes: number
+          total_pieces: number
+        }[]
+      }
+      company_stock_summary_v2: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          company_id: string
+          company_name: string
+          damaged_bags: number
+          damaged_boxes: number
+          damaged_loose_pieces: number
+          damaged_pieces: number
+          display_bags: number
+          display_boxes: number
+          display_loose_pieces: number
+          display_pieces: number
+          low_stock: number
+          physical_bags: number
+          physical_boxes: number
+          physical_loose_pieces: number
+          physical_pieces: number
+          physical_sqft: number
+          products: number
+          total_bags: number
+          total_boxes: number
+          total_loose_pieces: number
           total_pieces: number
         }[]
       }
@@ -1181,6 +1211,21 @@ export type Database = {
       }
       is_active_member: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      low_stock_alerts: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          company_id: string
+          company_name: string
+          low_stock_threshold: number
+          pieces_per_box: number | null
+          product_id: string
+          size_id: string
+          size_label: string
+          stock_unit: Database["public"]["Enums"]["stock_unit"]
+          tile_code: string
+          total_qty: number
+        }[]
+      }
       normalize_text: { Args: { t: string }; Returns: string }
       receive_stock: {
         Args: {

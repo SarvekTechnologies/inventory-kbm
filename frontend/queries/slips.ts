@@ -227,10 +227,10 @@ export function useSlip(id: string) {
 }
 
 /** Short-lived links for several slip files at once (same order as the paths). */
-export function useAttachmentUrls(paths: string[]) {
+export function useAttachmentUrls(paths: string[], enabled = true) {
   return useQuery({
     queryKey: ["slips", "attachments", paths],
-    enabled: paths.length > 0,
+    enabled: enabled && paths.length > 0,
     staleTime: 4 * 60_000,
     queryFn: async () => {
       const { data, error } = await getSupabase().storage.from(BUCKETS.slipUploads).createSignedUrls(paths, 300);
@@ -275,6 +275,8 @@ function useInvalidateSlips() {
     if (stockChanged) {
       void qc.invalidateQueries({ queryKey: inventoryKeys.all });
       void qc.invalidateQueries({ queryKey: ["ledger"] });
+      void qc.invalidateQueries({ queryKey: ["slips", "batch-stock"] });
+      void qc.invalidateQueries({ queryKey: ["slips", "stock-preview"] });
     }
   };
 }
@@ -376,6 +378,18 @@ export function useOldSlipCleanup(enabled: boolean) {
   }, [enabled, qc]);
 }
 
+export interface BatchStockRow {
+  productId: string;
+  godownId: string;
+  qty: number;
+  displayQty: number;
+}
+
+async function fetchBatchStock(ids: string[]): Promise<BatchStockRow[]> {
+  const rows = unwrap(await getSupabase().from("stock").select("product_id, godown_id, qty, display_qty").in("product_id", ids));
+  return rows.map((r) => ({ productId: r.product_id, godownId: r.godown_id, qty: Number(r.qty), displayQty: Number(r.display_qty) }));
+}
+
 /** Current godown stock for the tiles on a slip (finalize preview). Refetched each time it's shown. */
 export function useSlipStock(productIds: string[], enabled: boolean) {
   const ids = [...new Set(productIds)].sort();
@@ -383,9 +397,17 @@ export function useSlipStock(productIds: string[], enabled: boolean) {
     queryKey: ["slips", "stock-preview", ids],
     enabled: enabled && ids.length > 0,
     staleTime: 0,
-    queryFn: async () => {
-      const rows = unwrap(await getSupabase().from("stock").select("product_id, godown_id, qty, display_qty").in("product_id", ids));
-      return rows.map((r) => ({ productId: r.product_id, godownId: r.godown_id, qty: Number(r.qty), displayQty: Number(r.display_qty) }));
-    },
+    queryFn: () => fetchBatchStock(ids),
+  });
+}
+
+/** Batched godown stock for SlipEditor godown filtering and auto-selection. */
+export function useBatchProductStock(productIds: string[], enabled = true) {
+  const ids = [...new Set(productIds)].sort();
+  return useQuery({
+    queryKey: ["slips", "batch-stock", ids],
+    enabled: enabled && ids.length > 0,
+    staleTime: 15_000,
+    queryFn: () => fetchBatchStock(ids),
   });
 }

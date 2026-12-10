@@ -1,3 +1,5 @@
+import { formatQty, type StockUnit } from "./units";
+
 /**
  * Boxes ↔ pieces ↔ Sq. Ft. for one tile. Every tile has its own box size;
  * nothing here assumes a common one. Stock is stored in pieces (or Sq. Ft.
@@ -39,7 +41,19 @@ export function formatBoxes(pieces: number, piecesPerBox: number | null): string
   if (!piecesPerBox) return plural(pieces, "piece", "pieces");
   const { boxes, loose } = splitBoxes(pieces, piecesPerBox);
   if (!boxes) return plural(loose, "pc", "pcs");
-  return loose ? `${plural(boxes, "box", "boxes")} + ${plural(loose, "pc", "pcs")}` : plural(boxes, "box", "boxes");
+  return formatBoxParts(boxes, loose);
+}
+
+/** Aggregate display from pre-split full boxes and loose pieces: "10 boxes + 3 pcs", "10 boxes", "3 pcs", or "". */
+export function formatBoxParts(boxes: number, loose: number): string {
+  if (boxes <= 0 && loose <= 0) return "";
+  if (boxes <= 0) return plural(loose, "pc", "pcs");
+  return loose > 0 ? `${plural(boxes, "box", "boxes")} + ${plural(loose, "pc", "pcs")}` : plural(boxes, "box", "boxes");
+}
+
+/** Stock in a product's own display unit: "10 boxes + 3 pcs" (Box + Piece), "12 pieces", "4 boxes", "30 bags". */
+export function formatStockQty(qty: number, product: { unit: StockUnit; piecesPerBox: number | null }): string {
+  return product.unit === "piece" && product.piecesPerBox ? formatBoxes(qty, product.piecesPerBox) : formatQty(qty, product.unit);
 }
 
 /** "1 box = 6 pcs = 15.5 sq ft". */

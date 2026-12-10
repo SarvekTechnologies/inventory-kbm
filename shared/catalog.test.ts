@@ -3,6 +3,7 @@ import {
   afterCursorFilter,
   EMPTY_PRODUCT_FILTERS,
   formatQty,
+  groupLowStockAlerts,
   likeContains,
   productFiltersFromParams,
   productFiltersToParams,
@@ -71,5 +72,22 @@ describe("formatQty", () => {
     expect(formatQty(123456.5, "sqft")).toBe("1,23,456.5 Sq. Ft.");
     expect(formatQty(1, "piece")).toBe("1 piece");
     expect(formatQty(12, "piece")).toBe("12 pieces");
+  });
+});
+
+describe("groupLowStockAlerts", () => {
+  it("groups alerts hierarchically by natural size -> company -> tile code", () => {
+    const grouped = groupLowStockAlerts([
+      { productId: "3", tileCode: "B-2", sizeId: "s2", sizeLabel: "20x20", companyId: "c2", companyName: "Zeta", unit: "bag", piecesPerBox: null, totalQty: 2, lowStockThreshold: 5 },
+      { productId: "1", tileCode: "A-10", sizeId: "s1", sizeLabel: "16x16", companyId: "c1", companyName: "Alpha", unit: "piece", piecesPerBox: 6, totalQty: 12, lowStockThreshold: 24 },
+      { productId: "2", tileCode: "A-2", sizeId: "s1", sizeLabel: "16x16", companyId: "c1", companyName: "Alpha", unit: "piece", piecesPerBox: 6, totalQty: 6, lowStockThreshold: 24 },
+      { productId: "4", tileCode: "M-1", sizeId: "s1", sizeLabel: "16x16", companyId: "c2", companyName: "Zeta", unit: "box", piecesPerBox: null, totalQty: 1, lowStockThreshold: 4 },
+    ]);
+    expect(grouped.map((g) => [g.sizeLabel, g.totalItems])).toEqual([
+      ["16x16", 3],
+      ["20x20", 1],
+    ]);
+    expect(grouped[0]!.companies.map((c) => c.companyName)).toEqual(["Alpha", "Zeta"]);
+    expect(grouped[0]!.companies[0]!.items.map((i) => i.tileCode)).toEqual(["A-2", "A-10"]);
   });
 });

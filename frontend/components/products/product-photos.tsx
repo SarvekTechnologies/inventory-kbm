@@ -65,7 +65,7 @@ export function ProductPhotos({ product: p }: { product: ProductRow }) {
                 aria-label={`Show photo ${i + 1} full screen`}
                 className="relative aspect-square cursor-zoom-in overflow-hidden rounded-control border border-border bg-surface-muted hover:ring-2 hover:ring-primary focus-visible:outline-2 focus-visible:outline-ring"
               >
-                <Image src={productImageUrl(path)!} alt={`${p.tileCode} photo ${i + 1}`} fill sizes="160px" unoptimized className="object-contain" />
+                <Image src={productImageUrl(path)!} alt={`${p.tileCode} photo ${i + 1}`} fill sizes="160px" unoptimized loading="lazy" decoding="async" className="object-contain" />
                 {i === 0 && <span className="absolute top-1 left-1 rounded bg-black/70 px-1.5 text-xs text-white">Main</span>}
               </button>
               <div className="flex justify-center gap-1">

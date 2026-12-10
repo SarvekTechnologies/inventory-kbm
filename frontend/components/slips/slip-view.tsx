@@ -161,7 +161,7 @@ function Attachment({ slip: s }: { slip: SlipDetail }) {
                 className="cursor-zoom-in rounded-control border border-border bg-surface-muted focus-visible:outline-2 focus-visible:outline-ring"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL from a private bucket */}
-                <img src={currentUrl} alt={`Photo ${shown + 1} of slip ${s.slipNo}`} className="mx-auto max-h-[60dvh] w-full object-contain lg:max-h-[75dvh]" />
+                <img src={currentUrl} alt={`Photo ${shown + 1} of slip ${s.slipNo}`} loading="lazy" decoding="async" className="mx-auto max-h-[60dvh] w-full object-contain lg:max-h-[75dvh]" />
               </button>
             ) : current?.type === "pdf" && currentUrl ? (
               <a href={currentUrl} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-control border border-border p-4 font-medium text-primary underline">
@@ -181,7 +181,7 @@ function Attachment({ slip: s }: { slip: SlipDetail }) {
                     >
                       {f.type === "image" && urls.data?.[i] ? (
                         // eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL from a private bucket
-                        <img src={urls.data[i]!} alt="" className="size-full object-contain" />
+                        <img src={urls.data[i]!} alt="" loading="lazy" decoding="async" className="size-full object-contain" />
                       ) : (
                         <FileText className="m-auto size-6 text-muted" aria-hidden />
                       )}

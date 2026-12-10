@@ -2,8 +2,9 @@
 
 import { Plus, Trash2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ProductFinder } from "@/frontend/components/products/product-finder";
+import { showQty } from "@/frontend/components/products/stock-actions";
 import { Button } from "@/frontend/components/ui/button";
 import { Card } from "@/frontend/components/ui/card";
 import { Dialog } from "@/frontend/components/ui/dialog";
@@ -13,11 +14,19 @@ import { Textarea } from "@/frontend/components/ui/textarea";
 import { useToast } from "@/frontend/components/ui/toast";
 import { fetchProduct, type ProductRow } from "@/frontend/queries/inventory";
 import { useMasterList } from "@/frontend/queries/master-data";
-import { useCreateSlip, useUpdateSlip, type SlipDetail } from "@/frontend/queries/slips";
+import { useBatchProductStock, useCreateSlip, useUpdateSlip, type SlipDetail } from "@/frontend/queries/slips";
 import { describeBoxSize, splitBoxes, totalPieces } from "@/shared/boxes";
 import { isUuid } from "@/shared/catalog";
+import {
+  checkSlipLines,
+  MAX_SLIP_LINES,
+  normalizeVehicle,
+  selectAvailableGodowns,
+  usesBoxes,
+  type ProductGodownBalance,
+  type SlipLineDraft,
+} from "@/shared/slips";
 import { quantityLabel } from "@/shared/units";
-import { checkSlipLines, MAX_SLIP_LINES, normalizeVehicle, usesBoxes, type SlipLineDraft } from "@/shared/slips";
 
 function lineFrom(
   p: Pick<ProductRow, "id" | "tileCode" | "companyName" | "sizeLabel" | "unit" | "sqftPerPiece" | "piecesPerBox">,
@@ -41,14 +50,15 @@ function lineFrom(
 
 /**
  * Create or edit a loading slip: add tiles, choose the godown and quantity
- * for each, then send it to the admin (or keep it as a draft). Stock is not
- * touched until an admin finalizes the slip.
+ * for each, then send it to the admin (or keep it as a draft). Godowns are
+ * filtered per tile to those with free stock (and auto-selected when only one
+ * godown has stock). Stock is not touched until an admin finalizes the slip.
  */
 export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; slip?: SlipDetail; onSaved?: () => void }) {
   const router = useRouter();
   const params = useSearchParams();
   const toast = useToast();
-  const godowns = (useMasterList("godowns").data ?? []).filter((g) => g.status === "active");
+  const allGodowns = useMasterList("godowns").data ?? [];
   const create = useCreateSlip();
   const update = useUpdateSlip();
 
@@ -83,8 +93,18 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
   const [formError, setFormError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
 
-  // One godown? Pick it for every line automatically.
-  const onlyGodown = godowns.length === 1 ? godowns[0]!.id : "";
+  const productIds = useMemo(() => lines.map((l) => l.productId), [lines]);
+  const stockQuery = useBatchProductStock(productIds, lines.length > 0);
+  const stockByProduct = useMemo(() => {
+    const map = new Map<string, ProductGodownBalance[]>();
+    for (const row of stockQuery.data ?? []) {
+      const list = map.get(row.productId);
+      if (list) list.push(row);
+      else map.set(row.productId, [row]);
+    }
+    return map;
+  }, [stockQuery.data]);
+  const stockLoaded = Boolean(stockQuery.data);
 
   // "Add to a new slip" from the inventory page: ?product=<id>
   const prefilled = useRef(false);
@@ -93,15 +113,20 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
     if (slip || prefilled.current || !isUuid(id)) return;
     prefilled.current = true;
     void fetchProduct(id).then((p) => {
-      if (p) setLines((ls) => (ls.length ? ls : [lineFrom(p, onlyGodown)]));
+      if (p) setLines((ls) => (ls.length ? ls : [lineFrom(p)]));
     });
-  }, [params, slip, onlyGodown]);
+  }, [params, slip]);
 
   const patch = (key: string, change: Partial<SlipLineDraft>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...change } : l)));
 
   async function save(submit: boolean) {
     setFormError(null);
-    const checked = checkSlipLines(lines.map((l) => (l.godownId || !onlyGodown ? l : { ...l, godownId: onlyGodown })));
+    const resolvedLines = lines.map((l) => {
+      if (l.godownId || !stockLoaded) return l;
+      const { autoSelectId } = selectAvailableGodowns(allGodowns, stockByProduct.get(l.productId) ?? []);
+      return autoSelectId ? { ...l, godownId: autoSelectId } : l;
+    });
+    const checked = checkSlipLines(resolvedLines);
     setErrors(checked.errors);
     if (lines.length === 0 && !slip?.attachmentPath) return setFormError("Add at least one tile.");
     if (checked.errors.size) return setFormError(checked.errors.get("_form") ?? "Fix the lines marked in red.");
@@ -135,6 +160,18 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
               const b = Number(l.boxesText || 0);
               const lo = Number(l.qtyText || 0);
               const total = boxed && Number.isFinite(b) && Number.isFinite(lo) ? totalPieces(b, lo, l.piecesPerBox ?? null) : null;
+              const enteredQty = boxed ? total : Number.isFinite(lo) && l.qtyText.trim() ? lo : null;
+              const availability = stockLoaded
+                ? selectAvailableGodowns(allGodowns, stockByProduct.get(l.productId) ?? [], l.godownId)
+                : null;
+              const effectiveGodownId = l.godownId || availability?.autoSelectId || "";
+              const chosenOption = availability?.options.find((o) => o.id === effectiveGodownId);
+              const autoSelected = Boolean(!l.godownId && availability?.autoSelectId);
+              const unitMeta = { unit: l.stockUnit, piecesPerBox: l.piecesPerBox ?? null };
+              const overFree = Boolean(
+                chosenOption && !chosenOption.unavailable && enteredQty !== null && enteredQty > chosenOption.freeQty,
+              );
+
               return (
                 <li key={l.key} className={`rounded-card border p-3 ${err ? "border-danger" : "border-border"}`}>
                   <div className="mb-2 flex items-start justify-between gap-2">
@@ -150,13 +187,35 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
                     </Button>
                   </div>
                   <div className={`grid gap-2 ${boxed ? "sm:grid-cols-[1fr_8rem_8rem]" : "sm:grid-cols-[1fr_10rem_auto]"}`}>
-                    <Select aria-label={`Godown for ${l.tileCode}`} className="h-12 text-base" value={l.godownId || onlyGodown} onChange={(e) => patch(l.key, { godownId: e.target.value })}>
-                      <option value="">Choose godown…</option>
-                      {godowns.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.name}
-                        </option>
-                      ))}
+                    <Select
+                      aria-label={`Godown for ${l.tileCode}`}
+                      className="h-12 text-base"
+                      value={effectiveGodownId}
+                      disabled={Boolean(availability && availability.options.length === 0)}
+                      onChange={(e) => patch(l.key, { godownId: e.target.value })}
+                    >
+                      {!availability ? (
+                        <>
+                          {l.godownId ? (
+                            <option value={l.godownId}>{allGodowns.find((g) => g.id === l.godownId)?.name ?? "Selected godown"}</option>
+                          ) : (
+                            <option value="">Checking godown stock…</option>
+                          )}
+                        </>
+                      ) : availability.options.length === 0 ? (
+                        <option value="">No stock available in any godown</option>
+                      ) : (
+                        <>
+                          {availability.availableCount > 1 && !effectiveGodownId && (
+                            <option value="">Choose godown ({availability.availableCount} with stock)…</option>
+                          )}
+                          {availability.options.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.name} ({g.unavailable ? "0 free — out of stock" : `${showQty(g.freeQty, unitMeta)} free`})
+                            </option>
+                          ))}
+                        </>
+                      )}
                     </Select>
                     {boxed && (
                       <Input aria-label={`Boxes of ${l.tileCode}`} className="h-12 text-base" inputMode="numeric" placeholder="Boxes" value={l.boxesText ?? ""} onChange={(e) => patch(l.key, { boxesText: e.target.value })} />
@@ -171,9 +230,23 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
                     />
                     {boxed ? null : <span className="flex h-12 items-center px-2 text-muted">{quantityLabel(l.stockUnit)}</span>}
                   </div>
-                  {boxed && total !== null && total > 0 && (
-                    <p className="mt-2 text-sm text-muted">= {total.toLocaleString("en-IN")} pieces</p>
-                  )}
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                    {boxed && total !== null && total > 0 && (
+                      <span className="text-muted">= {total.toLocaleString("en-IN")} pieces</span>
+                    )}
+                    {autoSelected && chosenOption && (
+                      <span className="text-muted">Auto-selected (only godown with stock)</span>
+                    )}
+                    {availability && availability.availableCount === 0 && !l.godownId && (
+                      <span className="text-danger">No free stock in any godown (display/damaged stock cannot be loaded).</span>
+                    )}
+                    {chosenOption?.unavailable && (
+                      <span className="text-warning">Selected godown currently has 0 free stock.</span>
+                    )}
+                    {overFree && chosenOption && (
+                      <span className="text-warning">Exceeds free stock here ({showQty(chosenOption.freeQty, unitMeta)} free).</span>
+                    )}
+                  </div>
                   {err && (
                     <p role="alert" className="mt-2 text-sm text-danger">
                       {err}
@@ -223,7 +296,7 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
         <ProductFinder
           autoFocus
           onPick={(p) => {
-            setLines((ls) => [...ls, lineFrom(p, onlyGodown)]);
+            setLines((ls) => [...ls, lineFrom(p)]);
             setPicking(false);
           }}
         />

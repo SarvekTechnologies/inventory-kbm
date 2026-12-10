@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeBoxSize, effectiveBoxSize, sqftPerBoxFromSize, sqftPerPieceFromSize, formatBoxes, splitBoxes, sqftForPieces, sqftPerPieceFromBox, totalPieces } from "./boxes";
+import { describeBoxSize, effectiveBoxSize, sqftPerBoxFromSize, sqftPerPieceFromSize, formatBoxParts, formatBoxes, formatStockQty, splitBoxes, sqftForPieces, sqftPerPieceFromBox, totalPieces } from "./boxes";
 
 describe("boxes", () => {
   it("total pieces = boxes x pieces per box + loose", () => {
@@ -17,6 +17,11 @@ describe("boxes", () => {
     expect(formatBoxes(6, 6)).toBe("1 box");
     expect(formatBoxes(5, 6)).toBe("5 pcs");
     expect(formatBoxes(1500, null)).toBe("1,500 pieces");
+    expect(formatBoxParts(0, 0)).toBe("");
+    expect(formatBoxParts(4, 2)).toBe("4 boxes + 2 pcs");
+    expect(formatBoxParts(0, 1)).toBe("1 pc");
+    expect(formatStockQty(23, { unit: "piece", piecesPerBox: 6 })).toBe("3 boxes + 5 pcs");
+    expect(formatStockQty(12, { unit: "bag", piecesPerBox: null })).toBe("12 bags");
   });
   it("uses the tile's own box area for sq ft", () => {
     expect(sqftForPieces(6, { piecesPerBox: 6, sqftPerBox: 15.5, sqftPerPiece: 2.5833 })).toBe(15.5);

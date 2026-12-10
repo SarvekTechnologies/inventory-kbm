@@ -1,5 +1,5 @@
 import { normalizeText } from "./inventory-upload";
-import { normalizeSize } from "./normalize";
+import { compareNatural, normalizeSize } from "./normalize";
 import { formatNumber, formatQty, UNIT_LABEL, type StockUnit, type UnitSetup } from "./units";
 
 /** Unit filter: the product's setup (Piece only, Box + Piece, Box only, Bag only). */
@@ -112,6 +112,68 @@ function quote(value: string): string {
 /** PostgREST filter for "rows after this cursor" in (tile_code_norm, id) order. */
 export function afterCursorFilter(c: ProductCursor): string {
   return `tile_code_norm.gt.${quote(c.code)},and(tile_code_norm.eq.${quote(c.code)},id.gt.${c.id})`;
+}
+
+// ── Hierarchical low-stock alerts ────────────────────────────────────────
+
+export interface LowStockAlertItem {
+  productId: string;
+  tileCode: string;
+  sizeId: string;
+  sizeLabel: string;
+  companyId: string;
+  companyName: string;
+  unit: StockUnit;
+  piecesPerBox: number | null;
+  totalQty: number;
+  lowStockThreshold: number;
+}
+
+export interface LowStockCompanyGroup {
+  companyId: string;
+  companyName: string;
+  items: LowStockAlertItem[];
+}
+
+export interface LowStockSizeGroup {
+  sizeId: string;
+  sizeLabel: string;
+  totalItems: number;
+  companies: LowStockCompanyGroup[];
+}
+
+/** Groups low-stock alerts hierarchically: Size (natural order) -> Company -> Product. */
+export function groupLowStockAlerts(rows: readonly LowStockAlertItem[]): LowStockSizeGroup[] {
+  const bySize = new Map<string, { sizeId: string; sizeLabel: string; byCompany: Map<string, LowStockCompanyGroup> }>();
+  for (const row of rows) {
+    let sizeGroup = bySize.get(row.sizeId);
+    if (!sizeGroup) {
+      sizeGroup = { sizeId: row.sizeId, sizeLabel: row.sizeLabel, byCompany: new Map() };
+      bySize.set(row.sizeId, sizeGroup);
+    }
+    let companyGroup = sizeGroup.byCompany.get(row.companyId);
+    if (!companyGroup) {
+      companyGroup = { companyId: row.companyId, companyName: row.companyName, items: [] };
+      sizeGroup.byCompany.set(row.companyId, companyGroup);
+    }
+    companyGroup.items.push(row);
+  }
+  return [...bySize.values()]
+    .sort((a, b) => compareNatural(a.sizeLabel, b.sizeLabel))
+    .map((sg) => {
+      const companies = [...sg.byCompany.values()]
+        .sort((a, b) => compareNatural(a.companyName, b.companyName))
+        .map((cg) => ({
+          ...cg,
+          items: [...cg.items].sort((a, b) => compareNatural(a.tileCode, b.tileCode)),
+        }));
+      return {
+        sizeId: sg.sizeId,
+        sizeLabel: sg.sizeLabel,
+        totalItems: companies.reduce((sum, c) => sum + c.items.length, 0),
+        companies,
+      };
+    });
 }
 
 // ── Display ──────────────────────────────────────────────────────────────

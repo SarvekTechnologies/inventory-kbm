@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attachmentKind, checkSlipLines, deductionSummary, isShortageList, normalizeVehicle, type SlipLineDraft } from "./slips";
+import { attachmentKind, checkSlipLines, deductionSummary, isShortageList, normalizeVehicle, selectAvailableGodowns, type SlipLineDraft } from "./slips";
 
 function line(patch: Partial<SlipLineDraft> = {}): SlipLineDraft {
   return {
@@ -119,5 +119,42 @@ describe("deductionSummary", () => {
   it("Box only and Bag are taken as they are", () => {
     const rows = deductionSummary([{ ...base, stockUnit: "box", piecesPerBox: null, productId: "p", godownId: "g", qty: 3, unit: "box" }], []);
     expect(rows[0]).toMatchObject({ take: 3, unit: "box" });
+  });
+});
+
+describe("selectAvailableGodowns", () => {
+  const godowns = [
+    { id: "g1", name: "Main", status: "active" },
+    { id: "g2", name: "East", status: "active" },
+    { id: "g3", name: "Old", status: "inactive" },
+  ];
+
+  it("auto-selects when exactly one active godown has free stock", () => {
+    const res = selectAvailableGodowns(godowns, [
+      { godownId: "g1", qty: 10, displayQty: 10 }, // 0 free
+      { godownId: "g2", qty: 8, displayQty: 2 },   // 6 free
+      { godownId: "g3", qty: 5, displayQty: 0 },   // inactive
+    ]);
+    expect(res.autoSelectId).toBe("g2");
+    expect(res.availableCount).toBe(1);
+    expect(res.options).toEqual([{ id: "g2", name: "East", freeQty: 6 }]);
+  });
+
+  it("returns multiple choices without auto-selecting when >1 godown has free stock", () => {
+    const res = selectAvailableGodowns(godowns, [
+      { godownId: "g1", qty: 10, displayQty: 2 },
+      { godownId: "g2", qty: 5, displayQty: 0 },
+    ]);
+    expect(res.autoSelectId).toBeNull();
+    expect(res.availableCount).toBe(2);
+    expect(res.options.map((o) => o.id)).toEqual(["g1", "g2"]);
+  });
+
+  it("preserves an already-selected godown on an existing line even if free stock is now 0", () => {
+    const res = selectAvailableGodowns(godowns, [{ godownId: "g2", qty: 4, displayQty: 0 }], "g1");
+    expect(res.autoSelectId).toBe("g2");
+    expect(res.availableCount).toBe(1);
+    expect(res.options[0]).toEqual({ id: "g1", name: "Main", freeQty: 0, unavailable: true });
+    expect(res.options[1]).toEqual({ id: "g2", name: "East", freeQty: 4 });
   });
 });

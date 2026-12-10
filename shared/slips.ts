@@ -216,3 +216,58 @@ export function deductionSummary(
   }
   return [...rows.values()];
 }
+
+export interface GodownOption {
+  id: string;
+  name: string;
+  status: string;
+}
+
+export interface ProductGodownBalance {
+  godownId: string;
+  qty: number;
+  displayQty: number;
+}
+
+export interface AvailableGodownOption {
+  id: string;
+  name: string;
+  freeQty: number;
+  /** True when this option is kept only because an existing slip line already picked it, despite 0 free stock. */
+  unavailable?: boolean;
+}
+
+/**
+ * Filters godowns for a slip line to only those with free stock (`qty - displayQty > 0`).
+ * Preserves an already-selected godown on existing lines (marked `unavailable: true`)
+ * so opening an older draft never silently clears its selection.
+ */
+export function selectAvailableGodowns(
+  godowns: readonly GodownOption[],
+  stockForProduct: readonly ProductGodownBalance[],
+  selectedGodownId?: string,
+): { options: AvailableGodownOption[]; autoSelectId: string | null; availableCount: number } {
+  const freeByGodown = new Map<string, number>();
+  for (const row of stockForProduct) {
+    const free = Math.max(0, Math.round((row.qty - row.displayQty) * 1000) / 1000);
+    freeByGodown.set(row.godownId, free);
+  }
+  const available: AvailableGodownOption[] = [];
+  for (const g of godowns) {
+    if (g.status !== "active") continue;
+    const free = freeByGodown.get(g.id) ?? 0;
+    if (free > 0) available.push({ id: g.id, name: g.name, freeQty: free });
+  }
+  const options = [...available];
+  if (selectedGodownId && !available.some((g) => g.id === selectedGodownId)) {
+    const existing = godowns.find((g) => g.id === selectedGodownId);
+    if (existing) {
+      options.unshift({ id: existing.id, name: existing.name, freeQty: freeByGodown.get(existing.id) ?? 0, unavailable: true });
+    }
+  }
+  return {
+    options,
+    autoSelectId: available.length === 1 ? available[0]!.id : null,
+    availableCount: available.length,
+  };
+}

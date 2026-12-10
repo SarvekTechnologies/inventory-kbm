@@ -4,6 +4,7 @@ import { ImageOff } from "lucide-react";
 import Image from "next/image";
 import { useState } from "react";
 import { ImageLightbox } from "@/frontend/components/ui/image-lightbox";
+import { useInView } from "@/frontend/hooks/use-in-view";
 import { cn } from "@/frontend/lib/cn";
 
 interface ProductThumbProps {
@@ -16,27 +17,57 @@ interface ProductThumbProps {
   zoomCaption?: string;
 }
 
+function ThumbImage({ src, alt, onError }: { src: string; alt: string; onError: () => void }) {
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <Image
+      src={src}
+      alt={alt}
+      fill
+      sizes="112px"
+      unoptimized
+      loading="lazy"
+      decoding="async"
+      onLoad={() => setLoaded(true)}
+      onError={onError}
+      className={cn("object-contain transition-opacity duration-200", loaded ? "opacity-100" : "opacity-0")}
+    />
+  );
+}
+
 /**
- * Small product photo, shown whole (object-contain — never cropped). Images
- * are already resized to WebP thumbnails at upload time, so Next's optimiser
- * is bypassed (`unoptimized`). Falls back to a placeholder if the image
- * can't load (e.g. offline).
+ * Small product photo, shown whole (object-contain — never cropped). Only
+ * mounts and fetches the thumbnail once it enters/nears the visible viewport
+ * so text and stock details paint first.
  */
 export function ProductThumb({ src, alt, className, zoomSrc, zoomCaption }: ProductThumbProps) {
-  const [failed, setFailed] = useState(false);
+  const [ref, inView] = useInView<HTMLDivElement>("100px");
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [zoom, setZoom] = useState(false);
+  const failed = Boolean(src && failedSrc === src);
   const box = cn("relative size-14 shrink-0 overflow-hidden rounded-control bg-surface-muted", className);
+
   const picture =
     src && !failed ? (
-      <Image src={src} alt={alt} fill sizes="112px" unoptimized className="object-contain" loading="lazy" onError={() => setFailed(true)} />
+      inView ? (
+        <ThumbImage key={src} src={src} alt={alt} onError={() => setFailedSrc(src)} />
+      ) : (
+        <span className="absolute inset-0 block bg-surface-muted" aria-hidden />
+      )
     ) : (
       <ImageOff className="absolute inset-0 m-auto size-5 text-muted" aria-hidden />
     );
 
-  if (!zoomSrc || !src || failed) return <div className={box}>{picture}</div>;
+  if (!zoomSrc || !src || failed) {
+    return (
+      <div ref={ref} className={box}>
+        {picture}
+      </div>
+    );
+  }
   const label = `Show the full photo${zoomCaption ? ` of ${zoomCaption}` : ""}`;
   return (
-    <>
+    <div ref={ref} className="shrink-0">
       <button
         type="button"
         onClick={(e) => {
@@ -51,6 +82,6 @@ export function ProductThumb({ src, alt, className, zoomSrc, zoomCaption }: Prod
         {picture}
       </button>
       <ImageLightbox open={zoom} onClose={() => setZoom(false)} src={zoomSrc} alt={alt || zoomCaption || "Product photo"} caption={zoomCaption} />
-    </>
+    </div>
   );
 }

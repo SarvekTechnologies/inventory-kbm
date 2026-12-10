@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { assertOnline, unwrap } from "@/frontend/lib/db-errors";
 import { getSupabase } from "@/frontend/lib/supabase";
 import type { MasterRecord, MasterType } from "@/shared/master-data";
+import { compareNatural } from "@/shared/normalize";
 
 /**
  * Master-data lists are small (tens to a few hundred rows), so each is read
@@ -56,15 +57,12 @@ function toRecord<T extends MasterType>(type: T, row: Row): MasterRecord<T> {
   }
 }
 
-/** Natural order for sizes: 2x2 before 12x18. */
-const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
-
 export async function fetchMasterList<T extends MasterType>(type: T): Promise<MasterRecord<T>[]> {
   const rows = unwrap(
     await getSupabase().from(type).select(COLUMNS[type]).order(SORT[type]).limit(MAX_ROWS),
   ) as unknown as Row[];
   const records = rows.map((r) => toRecord(type, r));
-  if (type === "sizes") (records as MasterRecord<"sizes">[]).sort((a, b) => natural(a.label, b.label));
+  if (type === "sizes") (records as MasterRecord<"sizes">[]).sort((a, b) => compareNatural(a.label, b.label));
   return records;
 }
 

@@ -19,3 +19,8 @@ export function formatSizeLabel(value: string): string {
 export function normalizeSize(value: string): string {
   return normalizeText(formatSizeLabel(value)).replace(/×/g, "x").replace(/\s+/g, "");
 }
+
+/** Natural alphanumeric order (e.g. "2x2" before "12x18" before "20x20"). */
+export function compareNatural(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+}

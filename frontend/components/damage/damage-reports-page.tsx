@@ -16,6 +16,7 @@ import { Select } from "@/frontend/components/ui/select";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { Textarea } from "@/frontend/components/ui/textarea";
 import { useToast } from "@/frontend/components/ui/toast";
+import { useInView } from "@/frontend/hooks/use-in-view";
 import {
   DAMAGE_STATUS_LABEL,
   DAMAGE_STATUS_TONE,
@@ -129,13 +130,20 @@ function ReportCard({ report: r, area }: { report: DamageReport; area: "admin" |
 }
 
 function ReportPhotos({ report: r }: { report: DamageReport }) {
-  const urls = useAttachmentUrls(r.photoPaths);
+  const [ref, inView] = useInView<HTMLDivElement>("120px");
+  const urls = useAttachmentUrls(r.photoPaths, inView);
   const [zoomAt, setZoomAt] = useState<number | null>(null);
-  if (urls.isPending) return <Skeleton className="h-20" />;
+  if (!inView || urls.isPending) {
+    return (
+      <div ref={ref}>
+        <Skeleton className="h-20" />
+      </div>
+    );
+  }
   if (urls.isError) return <p className="text-sm text-danger">{urls.error.message}</p>;
   const images = (urls.data ?? []).flatMap((src, i) => (src ? [{ src, alt: `${r.reportNo} photo ${i + 1}` }] : []));
   return (
-    <>
+    <div ref={ref}>
       <ul className="flex gap-2 overflow-x-auto pb-1" aria-label={`Photos of ${r.reportNo}`}>
         {images.map((img, i) => (
           <li key={img.src} className="shrink-0">
@@ -146,16 +154,16 @@ function ReportPhotos({ report: r }: { report: DamageReport }) {
               className="size-20 cursor-zoom-in overflow-hidden rounded-control border border-border bg-surface-muted hover:ring-2 hover:ring-primary focus-visible:outline-2 focus-visible:outline-ring"
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL from a private bucket */}
-              <img src={img.src} alt={img.alt} className="size-full object-contain" />
+              <img src={img.src} alt={img.alt} loading="lazy" decoding="async" className="size-full object-contain" />
             </button>
           </li>
         ))}
       </ul>
-      <p className="flex items-center gap-1 text-xs text-muted">
+      <p className="mt-1 flex items-center gap-1 text-xs text-muted">
         <ImageIcon className="size-3.5" aria-hidden /> {images.length} photo{images.length === 1 ? "" : "s"} — tap to enlarge
       </p>
       <ImageLightbox open={zoomAt !== null} onClose={() => setZoomAt(null)} images={images} startIndex={zoomAt ?? 0} caption={`${r.reportNo} · ${r.tileCode}`} />
-    </>
+    </div>
   );
 }
 

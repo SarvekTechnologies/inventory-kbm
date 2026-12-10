@@ -9,7 +9,7 @@ import { useToast } from "@/frontend/components/ui/toast";
 import type { GodownStock, ProductRow } from "@/frontend/queries/inventory";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { useAdjustStock, useReceiveStock, useTransferStock } from "@/frontend/queries/stock";
-import { effectiveBoxSize, formatBoxes } from "@/shared/boxes";
+import { effectiveBoxSize, formatStockQty } from "@/shared/boxes";
 import { formatQty } from "@/shared/catalog";
 import { quantityLabel, readQtyText } from "@/shared/units";
 
@@ -24,7 +24,7 @@ export const ACTION_LABEL: Record<StockAction, string> = {
 
 /** Stock in this product's own units: "10 boxes + 3 pcs" (Box + Piece), "12 pieces", "4 boxes", "30 bags". */
 export function showQty(qty: number, product: Pick<ProductRow, "unit" | "piecesPerBox">): string {
-  return product.unit === "piece" && product.piecesPerBox ? formatBoxes(qty, product.piecesPerBox) : formatQty(qty, product.unit);
+  return formatStockQty(qty, product);
 }
 
 /**

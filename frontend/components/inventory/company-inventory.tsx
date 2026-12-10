@@ -56,7 +56,9 @@ export function CompanyInventory({ area }: Props) {
     [pathname],
   );
 
-  const showProducts = Boolean(filters.companyId || filters.q.trim() || filters.sizeIds.length);
+  const showProducts = Boolean(
+    filters.companyId || filters.q.trim() || filters.sizeIds.length || filters.lowOnly || filters.unit || filters.status === "inactive",
+  );
   return showProducts ? (
     <ProductList area={area} filters={filters} setFilters={setFilters} />
   ) : (

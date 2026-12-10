@@ -54,6 +54,10 @@ export interface ProductRow {
 export const PRODUCT_COLUMNS =
   "id, tile_code, tile_code_norm, company_id, size_id, category_id, stock_unit, sqft_per_piece, pieces_per_box, sqft_per_box, low_stock_threshold, total_qty, display_total, damaged_total, is_low_stock, image_path, photo_paths, active, updated_at, companies(name), sizes(label), categories(name)";
 
+/** Leaner column list for paged lists and pickers (skips extra photo_paths & updated_at). */
+export const PRODUCT_LIST_COLUMNS =
+  "id, tile_code, tile_code_norm, company_id, size_id, category_id, stock_unit, sqft_per_piece, pieces_per_box, sqft_per_box, low_stock_threshold, total_qty, display_total, damaged_total, is_low_stock, image_path, active, companies(name), sizes(label), categories(name)";
+
 interface RawProduct {
   id: string;
   tile_code: string;
@@ -71,9 +75,9 @@ interface RawProduct {
   damaged_total: number | null;
   is_low_stock: boolean | null;
   image_path: string | null;
-  photo_paths: string[] | null;
+  photo_paths?: string[] | null;
   active: boolean;
-  updated_at: string;
+  updated_at?: string;
   companies: { name: string } | null;
   sizes: { label: string } | null;
   categories: { name: string } | null;
@@ -102,7 +106,7 @@ export function toProductRow(r: RawProduct): ProductRow {
     imagePath: r.image_path,
     photoPaths: r.photo_paths ?? [],
     active: r.active,
-    updatedAt: r.updated_at,
+    updatedAt: r.updated_at ?? "",
   };
 }
 
@@ -133,17 +137,29 @@ export async function fetchProductPage(f: ProductFilters, cursor: ProductCursor 
   }
   const found = cursor?.size ? f.sizeIds.indexOf(cursor.size) : 0;
   const start = Math.max(found, 0);
-  const rows: ProductRow[] = [];
-  for (let i = start; i < f.sizeIds.length; i++) {
-    const size = f.sizeIds[i]!;
-    const need = pageSize - rows.length;
-    const got = await fetchRows(f, size, i === start && found >= 0 ? cursor : null, need);
-    rows.push(...got);
-    if (got.length === need) {
-      const last = got[got.length - 1]!;
-      markSynced(false);
-      // This size may have more; the next page carries on from here.
-      return { rows, next: { code: last.tileCodeNorm, id: last.id, size } };
+  const firstSize = f.sizeIds[start]!;
+  const firstBatch = await fetchRows(f, firstSize, found >= 0 ? cursor : null, pageSize);
+  if (firstBatch.length === pageSize) {
+    const last = firstBatch[firstBatch.length - 1]!;
+    markSynced(false);
+    return { rows: firstBatch, next: { code: last.tileCodeNorm, id: last.id, size: firstSize } };
+  }
+  const rows: ProductRow[] = [...firstBatch];
+  const restSizes = f.sizeIds.slice(start + 1);
+  if (restSizes.length > 0) {
+    const remainingNeed = pageSize - rows.length;
+    // Fetch remaining selected sizes in parallel instead of sequentially.
+    const restBatches = await Promise.all(restSizes.map((size) => fetchRows(f, size, null, remainingNeed)));
+    for (let j = 0; j < restSizes.length; j++) {
+      const size = restSizes[j]!;
+      const need = pageSize - rows.length;
+      const got = restBatches[j]!.slice(0, need);
+      rows.push(...got);
+      if (rows.length === pageSize && got.length > 0) {
+        const last = got[got.length - 1]!;
+        markSynced(false);
+        return { rows, next: { code: last.tileCodeNorm, id: last.id, size } };
+      }
     }
   }
   markSynced(false);
@@ -153,7 +169,7 @@ export async function fetchProductPage(f: ProductFilters, cursor: ProductCursor 
 async function fetchRows(f: ProductFilters, sizeId: string | null, cursor: ProductCursor | null, limit: number): Promise<ProductRow[]> {
   let q = getSupabase()
     .from("products")
-    .select(PRODUCT_COLUMNS)
+    .select(PRODUCT_LIST_COLUMNS)
     .eq("active", f.status === "active");
   if (f.companyId) q = q.eq("company_id", f.companyId);
   if (sizeId) q = q.eq("size_id", sizeId);
