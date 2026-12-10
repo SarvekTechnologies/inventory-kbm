@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-export type DashboardSectionId = "kpis" | "chart" | "waitingSlips" | "lowStock" | "companies";
+export type DashboardSectionId = "kpis" | "chart" | "waitingSlips" | "lowStock";
 
 export interface DashboardSectionMeta {
   id: DashboardSectionId;
@@ -11,11 +11,10 @@ export interface DashboardSectionMeta {
 }
 
 export const DASHBOARD_SECTIONS: readonly DashboardSectionMeta[] = [
-  { id: "kpis", label: "Key Metrics & Totals", description: "Slips waiting, low-stock count, and total stock in boxes." },
+  { id: "kpis", label: "Key Metrics & Totals", description: "Slips waiting, low-stock count, and godown stock in boxes." },
   { id: "chart", label: "Stock Overview Chart", description: "Visual comparison across companies and stock status." },
   { id: "waitingSlips", label: "Slips Waiting", description: "Latest submitted loading slips needing admin review." },
   { id: "lowStock", label: "Low Stock Alerts", description: "Hierarchical alerts grouped by Size, Company, and Tile." },
-  { id: "companies", label: "Stock by Company", description: "Detailed breakdown of godown, display, damaged, and total stock." },
 ];
 
 export interface DashboardLayoutPrefs {
@@ -25,12 +24,12 @@ export interface DashboardLayoutPrefs {
 }
 
 export const DEFAULT_LAYOUT: DashboardLayoutPrefs = {
-  order: ["kpis", "chart", "waitingSlips", "lowStock", "companies"],
+  order: ["kpis", "chart", "waitingSlips", "lowStock"],
   hidden: [],
   collapsed: [],
 };
 
-const STORAGE_KEY = "kbm:admin-dashboard-layout:v1";
+const STORAGE_KEY = "kbm:admin-dashboard-layout:v2";
 const ALL_IDS = new Set<DashboardSectionId>(DEFAULT_LAYOUT.order);
 const listeners = new Set<() => void>();
 let cachedRaw: string | null = null;

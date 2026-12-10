@@ -229,7 +229,12 @@ export function StockChart({ rows, pending, error }: { rows: CompanySummary[] | 
         })}
       </ul>
       {hiddenCount > 0 && (
-        <p className="text-xs text-muted">Showing top 8 companies ({hiddenCount} more in Stock by Company below).</p>
+        <p className="text-xs text-muted">
+          Showing top 8 companies ·{" "}
+          <Link href="/admin/reports" className="font-medium text-primary hover:underline">
+            View all {rows.length} companies in Reports
+          </Link>
+        </p>
       )}
     </div>
   );

@@ -19,7 +19,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
-import { CompanyTable, CompanyTableBody, sumCompanies } from "@/frontend/components/dashboard/company-table";
+import { CompanyTable, sumCompanies } from "@/frontend/components/dashboard/company-table";
 import {
   DASHBOARD_SECTIONS,
   useDashboardLayout,
@@ -41,7 +41,7 @@ import { formatNumber } from "@/shared/catalog";
 
 export { CompanyTable };
 
-/** Admin home: modern overview with box-level totals, hierarchical low-stock alerts, charts, and customizable sections. */
+/** Admin home: modern overview with box-level totals, charts, waiting slips, and enhanced hierarchical low-stock alerts. */
 export function AdminDashboard() {
   const overview = useDashboardOverview();
   const summary = useCompanySummary();
@@ -57,12 +57,12 @@ export function AdminDashboard() {
 
   const visibleSections = prefs.order.filter((id) => !prefs.hidden.includes(id));
 
-  // Pair waitingSlips & lowStock side-by-side when adjacent in the user's layout order.
+  // Pair chart & waitingSlips side-by-side when adjacent in the user's layout order.
   const rows: DashboardSectionId[][] = [];
   for (let i = 0; i < visibleSections.length; i++) {
     const cur = visibleSections[i]!;
     const next = visibleSections[i + 1];
-    if ((cur === "waitingSlips" && next === "lowStock") || (cur === "lowStock" && next === "waitingSlips")) {
+    if ((cur === "chart" && next === "waitingSlips") || (cur === "waitingSlips" && next === "chart")) {
       rows.push([cur, next]);
       i++;
     } else {
@@ -132,8 +132,12 @@ export function AdminDashboard() {
       ) : (
         rows.map((row) => {
           if (row.length === 2) {
+            const firstIsChart = row[0] === "chart";
             return (
-              <div key={row.join("-")} className="grid gap-5 lg:grid-cols-2">
+              <div
+                key={row.join("-")}
+                className={cn("grid gap-5", firstIsChart ? "lg:grid-cols-[1.45fr_1fr]" : "lg:grid-cols-[1fr_1.45fr]")}
+              >
                 {row.map((id) => (
                   <div key={id} className="min-w-0">
                     {renderSection(id)}
@@ -290,33 +294,20 @@ export function AdminDashboard() {
       );
     }
 
-    if (id === "lowStock") {
-      return (
-        <DashboardCard
-          title="Low stock alerts"
-          subtitle="Size → Company → Tile"
-          badge={o?.lowStock ? <Badge tone="warning">{o.lowStock}</Badge> : undefined}
-          action={
-            <Link href="/admin/inventory?low=1" className="text-sm font-medium text-primary hover:underline">
-              See all
-            </Link>
-          }
-          collapsed={collapsed}
-          onToggle={() => toggleCollapsed("lowStock")}
-        >
-          <LowStockTree />
-        </DashboardCard>
-      );
-    }
-
     return (
       <DashboardCard
-        title="Stock by company"
-        subtitle="Converted per product into full boxes + loose pieces, with bags and single pieces kept separate"
+        title="Low stock alerts"
+        subtitle="Organized by Size → Company → Tile with stock vs alert level"
+        badge={o?.lowStock ? <Badge tone="warning">{o.lowStock}</Badge> : undefined}
+        action={
+          <Link href="/admin/inventory?low=1" className="text-sm font-medium text-primary hover:underline">
+            See all in Inventory
+          </Link>
+        }
         collapsed={collapsed}
-        onToggle={() => toggleCollapsed("companies")}
+        onToggle={() => toggleCollapsed("lowStock")}
       >
-        <CompanyTableBody />
+        <LowStockTree />
       </DashboardCard>
     );
   }
@@ -340,7 +331,7 @@ function DashboardCard({
   children: ReactNode;
 }) {
   return (
-    <Card className="overflow-hidden transition-shadow hover:shadow-sm">
+    <Card className="h-full overflow-hidden transition-shadow hover:shadow-sm">
       <CardHeader className="flex-row items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
