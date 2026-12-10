@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ProductFinder } from "@/frontend/components/products/product-finder";
 import { showQty } from "@/frontend/components/products/stock-actions";
+import { SlipBoxSummaryCard } from "@/frontend/components/slips/slip-box-summary";
 import { Button } from "@/frontend/components/ui/button";
 import { Card } from "@/frontend/components/ui/card";
 import { Dialog } from "@/frontend/components/ui/dialog";
@@ -19,9 +20,11 @@ import { describeBoxSize, splitBoxes, totalPieces } from "@/shared/boxes";
 import { isUuid } from "@/shared/catalog";
 import {
   checkSlipLines,
+  draftToSummaryItem,
   MAX_SLIP_LINES,
   normalizeVehicle,
   selectAvailableGodowns,
+  summarizeSlipQuantities,
   usesBoxes,
   type ProductGodownBalance,
   type SlipLineDraft,
@@ -58,7 +61,8 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
   const router = useRouter();
   const params = useSearchParams();
   const toast = useToast();
-  const allGodowns = useMasterList("godowns").data ?? [];
+  const godownsQuery = useMasterList("godowns");
+  const allGodowns = useMemo(() => godownsQuery.data ?? [], [godownsQuery.data]);
   const create = useCreateSlip();
   const update = useUpdateSlip();
 
@@ -145,6 +149,20 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
 
   const busy = create.isPending || update.isPending;
   const canSubmit = !slip || slip.status === "draft";
+
+  const godownNameById = useMemo(() => new Map(allGodowns.map((g) => [g.id, g.name])), [allGodowns]);
+  const boxSummary = useMemo(() => {
+    const summaryItems = lines.map((l) => {
+      const resolvedGodownId =
+        l.godownId ||
+        (stockLoaded
+          ? (selectAvailableGodowns(allGodowns, stockByProduct.get(l.productId) ?? [], l.godownId).autoSelectId ?? "")
+          : "");
+      const godownName = resolvedGodownId ? (godownNameById.get(resolvedGodownId) ?? "") : "";
+      return draftToSummaryItem(l, resolvedGodownId, godownName);
+    });
+    return summarizeSlipQuantities(summaryItems);
+  }, [lines, stockLoaded, allGodowns, stockByProduct, godownNameById]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -275,6 +293,8 @@ export function SlipEditor({ area, slip, onSaved }: { area: "admin" | "staff"; s
           </Field>
         </div>
       </Card>
+
+      {lines.length > 0 && <SlipBoxSummaryCard summary={boxSummary} sticky />}
 
       {formError && (
         <p role="alert" className="rounded-control bg-danger-soft px-4 py-3 text-danger">

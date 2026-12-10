@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { attachmentKind, checkSlipLines, deductionSummary, isShortageList, normalizeVehicle, selectAvailableGodowns, type SlipLineDraft } from "./slips";
+import {
+  attachmentKind,
+  checkSlipLines,
+  deductionSummary,
+  draftToSummaryItem,
+  isShortageList,
+  normalizeVehicle,
+  selectAvailableGodowns,
+  summarizeSlipQuantities,
+  type SlipLineDraft,
+} from "./slips";
 
 function line(patch: Partial<SlipLineDraft> = {}): SlipLineDraft {
   return {
@@ -156,5 +166,48 @@ describe("selectAvailableGodowns", () => {
     expect(res.availableCount).toBe(1);
     expect(res.options[0]).toEqual({ id: "g1", name: "Main", freeQty: 0, unavailable: true });
     expect(res.options[1]).toEqual({ id: "g2", name: "East", freeQty: 4 });
+  });
+});
+
+describe("summarizeSlipQuantities", () => {
+  it("calculates total boxes and godown-wise breakdown across Box+Piece, Box-only, Bag, and Piece-only", () => {
+    const g1Line1 = draftToSummaryItem(
+      line({ godownId: "g1", piecesPerBox: 6, boxesText: "20", qtyText: "3" }), // 123 pcs -> 20 boxes + 3 pcs
+      "g1",
+      "Godown 1",
+    );
+    const g1Line2 = draftToSummaryItem(
+      line({ godownId: "g1", stockUnit: "box", unit: "box", piecesPerBox: null, qtyText: "2" }), // 2 boxes
+      "g1",
+      "Godown 1",
+    );
+    const g2Line = draftToSummaryItem(
+      line({ godownId: "g2", piecesPerBox: 4, boxesText: "56", qtyText: "" }), // 56 boxes
+      "g2",
+      "Godown 2",
+    );
+    const bagLine = draftToSummaryItem(
+      line({ godownId: "g2", stockUnit: "bag", unit: "bag", piecesPerBox: null, qtyText: "5" }), // 5 bags
+      "g2",
+      "Godown 2",
+    );
+
+    const summary = summarizeSlipQuantities([g1Line1, g1Line2, g2Line, bagLine]);
+    expect(summary.totalBoxes).toBe(78);
+    expect(summary.totalLoosePieces).toBe(3);
+    expect(summary.totalBags).toBe(5);
+    expect(summary.byGodown).toEqual([
+      { godownId: "g1", godownName: "Godown 1", boxes: 22, loosePieces: 3, singlePieces: 0, bags: 0, assigned: true },
+      { godownId: "g2", godownName: "Godown 2", boxes: 56, loosePieces: 0, singlePieces: 0, bags: 5, assigned: true },
+    ]);
+  });
+
+  it("places unassigned positive-quantity lines last and ignores empty lines", () => {
+    const empty = draftToSummaryItem(line({ godownId: "g1", boxesText: "", qtyText: "" }), "g1", "Godown 1");
+    const unassigned = draftToSummaryItem(line({ godownId: "", piecesPerBox: 5, boxesText: "4", qtyText: "" }), "", "");
+    const summary = summarizeSlipQuantities([empty, unassigned]);
+    expect(summary.totalBoxes).toBe(4);
+    expect(summary.byGodown).toHaveLength(1);
+    expect(summary.byGodown[0]).toMatchObject({ godownName: "Godown not selected", boxes: 4, assigned: false });
   });
 });

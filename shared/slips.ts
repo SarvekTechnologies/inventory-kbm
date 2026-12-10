@@ -1,3 +1,5 @@
+import { splitBoxes, totalPieces } from "./boxes";
+import { compareNatural } from "./normalize";
 import { quantityLabel, setupWords, unitSetup, type StockUnit } from "./units";
 
 /**
@@ -270,4 +272,130 @@ export function selectAvailableGodowns(
     autoSelectId: available.length === 1 ? available[0]!.id : null,
     availableCount: available.length,
   };
+}
+
+export interface SlipSummaryItem {
+  godownId: string;
+  godownName: string;
+  stockUnit: StockUnit;
+  unit: StockUnit;
+  piecesPerBox: number | null;
+  qty: number;
+}
+
+export interface SlipGodownSummary {
+  godownId: string;
+  godownName: string;
+  boxes: number;
+  loosePieces: number;
+  singlePieces: number;
+  bags: number;
+  assigned: boolean;
+}
+
+export interface SlipBoxSummary {
+  totalBoxes: number;
+  totalLoosePieces: number;
+  totalSinglePieces: number;
+  totalBags: number;
+  byGodown: SlipGodownSummary[];
+}
+
+function parseWholeInput(text: string | undefined): number {
+  const clean = (text ?? "").trim().replace(/,/g, "");
+  if (!/^\d+(\.\d+)?$/.test(clean)) return 0;
+  const n = Number(clean);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/** Converts an active SlipEditor draft row into a normalized summary item for real-time box totals. */
+export function draftToSummaryItem(line: SlipLineDraft, resolvedGodownId: string, godownName: string): SlipSummaryItem {
+  if (usesBoxes(line)) {
+    const boxes = parseWholeInput(line.boxesText);
+    const loose = parseWholeInput(line.qtyText);
+    return {
+      godownId: resolvedGodownId,
+      godownName,
+      stockUnit: line.stockUnit,
+      unit: "piece",
+      piecesPerBox: line.piecesPerBox ?? null,
+      qty: totalPieces(boxes, loose, line.piecesPerBox ?? null),
+    };
+  }
+  return {
+    godownId: resolvedGodownId,
+    godownName,
+    stockUnit: line.stockUnit,
+    unit: line.unit,
+    piecesPerBox: line.piecesPerBox ?? null,
+    qty: parseWholeInput(line.qtyText),
+  };
+}
+
+/**
+ * Dynamically calculates total boxes (using each product's pieces-per-box conversion)
+ * and a godown-wise breakdown, keeping loose pieces, Piece-only, and Bag totals clear.
+ */
+export function summarizeSlipQuantities(items: readonly SlipSummaryItem[]): SlipBoxSummary {
+  const map = new Map<string, SlipGodownSummary>();
+  let totalBoxes = 0;
+  let totalLoosePieces = 0;
+  let totalSinglePieces = 0;
+  let totalBags = 0;
+
+  for (const item of items) {
+    const qty = Math.max(0, item.qty);
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+
+    let boxes = 0;
+    let loosePieces = 0;
+    let singlePieces = 0;
+    let bags = 0;
+
+    if (item.unit === "box") {
+      boxes = qty;
+    } else if (item.unit === "piece" && item.piecesPerBox) {
+      const split = splitBoxes(qty, item.piecesPerBox);
+      boxes = split.boxes;
+      loosePieces = split.loose;
+    } else if (item.unit === "bag" || item.stockUnit === "bag") {
+      bags = qty;
+    } else if (item.unit === "piece") {
+      singlePieces = qty;
+    }
+
+    if (boxes === 0 && loosePieces === 0 && singlePieces === 0 && bags === 0) continue;
+
+    totalBoxes += boxes;
+    totalLoosePieces += loosePieces;
+    totalSinglePieces += singlePieces;
+    totalBags += bags;
+
+    const assigned = Boolean(item.godownId);
+    const key = assigned ? item.godownId : "__unassigned__";
+    const existing = map.get(key);
+    if (existing) {
+      existing.boxes += boxes;
+      existing.loosePieces += loosePieces;
+      existing.singlePieces += singlePieces;
+      existing.bags += bags;
+    } else {
+      map.set(key, {
+        godownId: key,
+        godownName: assigned ? item.godownName || "Selected godown" : "Godown not selected",
+        boxes,
+        loosePieces,
+        singlePieces,
+        bags,
+        assigned,
+      });
+    }
+  }
+
+  const byGodown = [...map.values()].sort((a, b) => {
+    if (a.assigned !== b.assigned) return a.assigned ? -1 : 1;
+    return compareNatural(a.godownName, b.godownName);
+  });
+
+  return { totalBoxes, totalLoosePieces, totalSinglePieces, totalBags, byGodown };
 }

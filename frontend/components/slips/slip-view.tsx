@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowLeft, ExternalLink, FileText, ImageOff, Pencil, Zoo
 import Link from "next/link";
 import { useState } from "react";
 import { showQty } from "@/frontend/components/products/stock-actions";
+import { SlipBoxSummaryCard } from "@/frontend/components/slips/slip-box-summary";
 import { SlipEditor } from "@/frontend/components/slips/slip-editor";
 import { SlipStatusBadge, fmtDateTime } from "@/frontend/components/slips/slip-status-badge";
 import { Button } from "@/frontend/components/ui/button";
@@ -18,7 +19,7 @@ import { ApiClientError } from "@/frontend/lib/api-client";
 import { useAttachmentUrls, useSlip, useSlipAction, useSlipStock, type SlipAction, type SlipDetail } from "@/frontend/queries/slips";
 import { formatBoxes } from "@/shared/boxes";
 import { formatQty } from "@/shared/catalog";
-import { deductionSummary, isShortageList, type Shortage } from "@/shared/slips";
+import { deductionSummary, isShortageList, summarizeSlipQuantities, type Shortage } from "@/shared/slips";
 
 const CONFIRM: Record<SlipAction, { title: string; body: string; button: string; reason?: boolean; danger?: boolean }> = {
   submit: { title: "Send this slip to the admin?", body: "You can still cancel it until the admin finalizes it.", button: "Send to admin" },
@@ -211,6 +212,16 @@ function Attachment({ slip: s }: { slip: SlipDetail }) {
 }
 
 function Lines({ slip: s }: { slip: SlipDetail }) {
+  const summary = summarizeSlipQuantities(
+    s.lines.map((l) => ({
+      godownId: l.godownId,
+      godownName: l.godownName,
+      stockUnit: l.stockUnit,
+      unit: l.unit,
+      piecesPerBox: l.piecesPerBox,
+      qty: l.qty,
+    })),
+  );
   return (
     <Card>
       <CardHeader>
@@ -220,30 +231,33 @@ function Lines({ slip: s }: { slip: SlipDetail }) {
         {s.lines.length === 0 ? (
           <p className="text-muted">{s.attachmentPath ? "No tiles typed in yet. The admin adds them from the uploaded slip." : "No tiles."}</p>
         ) : (
-          <ol className="divide-y divide-border">
-            {s.lines.map((l) => (
-              <li key={l.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2.5">
-                <span>
-                  <span className="font-semibold">
-                    {l.lineNo}. {l.tileCode}
+          <>
+            <ol className="divide-y divide-border">
+              {s.lines.map((l) => (
+                <li key={l.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2.5">
+                  <span>
+                    <span className="font-semibold">
+                      {l.lineNo}. {l.tileCode}
+                    </span>
+                    <span className="block text-sm text-muted">
+                      {l.companyName} · {l.sizeLabel} · {l.godownName}
+                    </span>
                   </span>
-                  <span className="block text-sm text-muted">
-                    {l.companyName} · {l.sizeLabel} · {l.godownName}
+                  <span className="text-right font-semibold tabular-nums">
+                    {l.unit === "piece" && l.piecesPerBox ? (
+                      <>
+                        {formatBoxes(l.qty, l.piecesPerBox)}
+                        <span className="block text-sm font-normal text-muted">{formatQty(l.qty, "piece")}</span>
+                      </>
+                    ) : (
+                      formatQty(l.qty, l.unit)
+                    )}
                   </span>
-                </span>
-                <span className="text-right font-semibold tabular-nums">
-                  {l.unit === "piece" && l.piecesPerBox ? (
-                    <>
-                      {formatBoxes(l.qty, l.piecesPerBox)}
-                      <span className="block text-sm font-normal text-muted">{formatQty(l.qty, "piece")}</span>
-                    </>
-                  ) : (
-                    formatQty(l.qty, l.unit)
-                  )}
-                </span>
-              </li>
-            ))}
-          </ol>
+                </li>
+              ))}
+            </ol>
+            <SlipBoxSummaryCard summary={summary} className="mt-4" />
+          </>
         )}
       </CardContent>
     </Card>
