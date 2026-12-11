@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, MonitorUp, Trash2 } from "lucide-react";
+import { ArrowLeft, MonitorUp, Power, PowerOff, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -44,8 +44,19 @@ export function ProductPage({ id }: { id: string }) {
 }
 
 function ProductView({ product: p }: { product: ProductRow }) {
+  const toast = useToast();
   const stock = useProductStock(p.id);
+  const update = useUpdateProduct();
   const [action, setAction] = useState<StockAction | null>(null);
+
+  async function toggleActive() {
+    try {
+      await update.mutateAsync({ id: p.id, patch: { active: !p.active } });
+      toast.success(p.active ? `${p.tileCode} deactivated.` : `${p.tileCode} reactivated.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update status.");
+    }
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -54,8 +65,12 @@ function ProductView({ product: p }: { product: ProductRow }) {
           <ArrowLeft className="size-5" aria-hidden /> {p.companyName}
         </Link>
         <h1 className="text-2xl font-semibold">{p.tileCode}</h1>
-        {!p.active && <Badge>No longer sold</Badge>}
+        {!p.active && <Badge>Deactivated</Badge>}
         {p.isLowStock && <Badge tone="warning">Low stock</Badge>}
+        <Button variant="outline" className="ml-auto" loading={update.isPending} onClick={() => void toggleActive()}>
+          {p.active ? <PowerOff className="size-4" aria-hidden /> : <Power className="size-4" aria-hidden />}
+          {p.active ? "Deactivate tile" : "Reactivate tile"}
+        </Button>
       </header>
 
       <div className="grid gap-5 lg:grid-cols-[1fr_1fr]">
@@ -132,7 +147,7 @@ function ProductView({ product: p }: { product: ProductRow }) {
 
         <div className="flex flex-col gap-5">
           <UnitConversionCard key={`${p.unit}-${p.piecesPerBox}-${p.sqftPerBox}`} product={p} />
-          <DetailsCard product={p} />
+          <DetailsCard key={`${p.id}-${p.updatedAt}-${p.active}`} product={p} />
         </div>
       </div>
 
@@ -253,7 +268,7 @@ function History({ productId }: { productId: string }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Recent stock changes</CardTitle>
+        <CardTitle>Recent stock changes (last 5 days)</CardTitle>
       </CardHeader>
       <CardContent>
         {moves.isPending ? (
@@ -304,14 +319,14 @@ function DangerZone({ product: p }: { product: ProductRow }) {
   return (
     <div className="flex justify-end">
       <Button variant="ghost" className="text-danger" onClick={() => setOpen(true)}>
-        <Trash2 className="size-4" aria-hidden /> Delete this tile
+        <Trash2 className="size-4" aria-hidden /> Delete permanently
       </Button>
       <Dialog
         open={open}
         onClose={() => setOpen(false)}
         dismissible={!del.isPending}
-        title={`Delete ${p.tileCode}?`}
-        description="Only tiles that never had stock or slips can be deleted. This can't be undone."
+        title={`Permanently delete ${p.tileCode}?`}
+        description="This permanently removes this tile, its stock counts, photos, and all slip/history rows referencing it from the database. This cannot be undone."
         footer={
           <>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={del.isPending}>
@@ -323,7 +338,7 @@ function DangerZone({ product: p }: { product: ProductRow }) {
               onClick={async () => {
                 try {
                   await del.mutateAsync(p.id);
-                  toast.success(`${p.tileCode} deleted.`);
+                  toast.success(`${p.tileCode} deleted from database.`);
                   router.replace(`/admin/inventory?company=${p.companyId}`);
                 } catch (err) {
                   setOpen(false);
@@ -331,7 +346,7 @@ function DangerZone({ product: p }: { product: ProductRow }) {
                 }
               }}
             >
-              Delete
+              Delete from database
             </Button>
           </>
         }

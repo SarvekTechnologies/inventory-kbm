@@ -1,7 +1,8 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, ExternalLink, FileText, ImageOff, Pencil, ZoomIn } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ExternalLink, FileText, ImageOff, Pencil, Trash2, ZoomIn } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { showQty } from "@/frontend/components/products/stock-actions";
 import { GodownBoxSummaryTable } from "@/frontend/components/slips/slip-box-summary";
@@ -16,7 +17,7 @@ import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { Textarea } from "@/frontend/components/ui/textarea";
 import { useToast } from "@/frontend/components/ui/toast";
 import { ApiClientError } from "@/frontend/lib/api-client";
-import { useAttachmentUrls, useSlip, useSlipAction, useSlipStock, type SlipAction, type SlipDetail } from "@/frontend/queries/slips";
+import { findAdjacentWaitingSlip, useAttachmentUrls, useDeleteSlip, useSlip, useSlipAction, useSlipStock, type SlipAction, type SlipDetail } from "@/frontend/queries/slips";
 import { formatBoxes } from "@/shared/boxes";
 import { formatQty } from "@/shared/catalog";
 import { deductionSummary, isShortageList, summarizeSlipQuantities, type Shortage } from "@/shared/slips";
@@ -95,7 +96,7 @@ export function SlipView({ id, area }: { id: string; area: "admin" | "staff" }) 
             </p>
           )}
           <Lines slip={s} />
-          <Actions slip={s} area={area} onEdit={canEdit ? () => setEditing(true) : undefined} />
+          <Actions key={s.id} slip={s} area={area} onEdit={canEdit ? () => setEditing(true) : undefined} />
         </>
       )}
     </div>
@@ -252,9 +253,12 @@ function Lines({ slip: s }: { slip: SlipDetail }) {
 }
 
 function Actions({ slip: s, area, onEdit }: { slip: SlipDetail; area: "admin" | "staff"; onEdit?: () => void }) {
+  const router = useRouter();
   const toast = useToast();
   const act = useSlipAction();
+  const del = useDeleteSlip();
   const [confirm, setConfirm] = useState<SlipAction | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [reason, setReason] = useState("");
   const [shortages, setShortages] = useState<Shortage[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -294,6 +298,20 @@ function Actions({ slip: s, area, onEdit }: { slip: SlipDetail; area: "admin" | 
       const res = await act.mutateAsync({ action, id: s.id, version: s.version, reason: reason.trim() });
       setConfirm(null);
       setReason("");
+      if (admin && action === "finalize" && s.status === "submitted") {
+        try {
+          const next = await findAdjacentWaitingSlip(s.createdAt, s.id);
+          if (next) {
+            toast.success(`Slip ${res.slip_no} finalized — moving to ${next.slipNo}.`);
+            router.replace(`/admin/slips/${next.id}`);
+            return;
+          }
+          toast.success(`Slip ${res.slip_no} finalized. All waiting slips are done!`);
+          return;
+        } catch {
+          // Fall back to standard message if adjacent lookup fails.
+        }
+      }
       toast.success(`Slip ${res.slip_no}: done.`);
     } catch (err) {
       setConfirm(null);
@@ -302,7 +320,20 @@ function Actions({ slip: s, area, onEdit }: { slip: SlipDetail; area: "admin" | 
     }
   }
 
-  if (available.length === 0 && !onEdit && s.lines.length === 0) return null;
+  async function runDelete() {
+    setError(null);
+    try {
+      await del.mutateAsync(s.id);
+      setConfirmDelete(false);
+      toast.success(`Slip ${s.slipNo} permanently deleted from database.`);
+      router.replace(`/${area}/slips`);
+    } catch (err) {
+      setConfirmDelete(false);
+      setError(err instanceof Error ? err.message : "Could not delete slip.");
+    }
+  }
+
+  if (!admin && available.length === 0 && !onEdit && s.lines.length === 0) return null;
   const c = confirm ? CONFIRM[confirm] : null;
   return (
     <div className="flex flex-col gap-4">
@@ -349,7 +380,7 @@ function Actions({ slip: s, area, onEdit }: { slip: SlipDetail; area: "admin" | 
           )}
         </div>
       )}
-      {(available.length > 0 || Boolean(onEdit)) && (
+      {(available.length > 0 || Boolean(onEdit) || admin) && (
         <div className="flex flex-wrap gap-2">
           {available.map((a) => (
             <Button
@@ -369,6 +400,11 @@ function Actions({ slip: s, area, onEdit }: { slip: SlipDetail; area: "admin" | 
           {onEdit && (
             <Button size="lg" variant="outline" onClick={onEdit}>
               <Pencil className="size-4" aria-hidden /> {s.lines.length === 0 && admin ? "Type in the tiles" : "Edit slip"}
+            </Button>
+          )}
+          {admin && (
+            <Button size="lg" variant="ghost" className="ml-auto text-danger" onClick={() => setConfirmDelete(true)}>
+              <Trash2 className="size-4" aria-hidden /> Delete permanently
             </Button>
           )}
         </div>
@@ -414,6 +450,27 @@ function Actions({ slip: s, area, onEdit }: { slip: SlipDetail; area: "admin" | 
           </Field>
         )}
       </Dialog>
+      <Dialog
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        dismissible={!del.isPending}
+        title={`Delete ${s.slipNo} permanently?`}
+        description={
+          s.status === "finalized"
+            ? "This permanently deletes this slip, its lines, its stock ledger rows, and any uploaded files from the database. Godown stock stays as it is now — use 'Undo slip' first if you want to return stock."
+            : "This permanently deletes this slip, its lines, and any uploaded files from the database. This cannot be undone."
+        }
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setConfirmDelete(false)} disabled={del.isPending}>
+              Go back
+            </Button>
+            <Button variant="danger" loading={del.isPending} onClick={() => void runDelete()}>
+              Delete from database
+            </Button>
+          </>
+        }
+      />
     </div>
   );
 }

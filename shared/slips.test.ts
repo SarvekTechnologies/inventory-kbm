@@ -6,6 +6,7 @@ import {
   draftToSummaryItem,
   isShortageList,
   normalizeVehicle,
+  pickAdjacentWaitingSlip,
   selectAvailableGodowns,
   summarizeSlipQuantities,
   type SlipLineDraft,
@@ -209,5 +210,29 @@ describe("summarizeSlipQuantities", () => {
     expect(summary.totalBoxes).toBe(4);
     expect(summary.byGodown).toHaveLength(1);
     expect(summary.byGodown[0]).toMatchObject({ godownName: "Godown not selected", boxes: 4, assigned: false });
+  });
+});
+
+describe("pickAdjacentWaitingSlip", () => {
+  const queue = [
+    { id: "s1", slipNo: "LS-1", createdAt: "2026-12-11T10:03:00Z" },
+    { id: "s2", slipNo: "LS-2", createdAt: "2026-12-11T10:02:00Z" },
+    { id: "s3", slipNo: "LS-3", createdAt: "2026-12-11T10:01:00Z" },
+  ];
+
+  it("moves from first to second when starting from the top", () => {
+    const next = pickAdjacentWaitingSlip(queue, queue[0]!.createdAt, queue[0]!.id);
+    expect(next?.id).toBe("s2");
+    const third = pickAdjacentWaitingSlip(queue.slice(1), queue[1]!.createdAt, queue[1]!.id);
+    expect(third?.id).toBe("s3");
+    expect(pickAdjacentWaitingSlip([queue[2]!], queue[2]!.createdAt, queue[2]!.id)).toBeNull();
+  });
+
+  it("moves from last to second-last when starting from the bottom", () => {
+    const secondLast = pickAdjacentWaitingSlip(queue, queue[2]!.createdAt, queue[2]!.id);
+    expect(secondLast?.id).toBe("s2");
+    const first = pickAdjacentWaitingSlip(queue.slice(0, 2), queue[1]!.createdAt, queue[1]!.id);
+    expect(first?.id).toBe("s1");
+    expect(pickAdjacentWaitingSlip([queue[0]!], queue[0]!.createdAt, queue[0]!.id)).toBeNull();
   });
 });

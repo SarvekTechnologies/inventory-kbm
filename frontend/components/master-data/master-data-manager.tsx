@@ -8,6 +8,7 @@ import {
   PowerOff,
   RefreshCw,
   Search,
+  Trash2,
 } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
 import { Badge } from "@/frontend/components/ui/badge";
@@ -23,7 +24,13 @@ import {
   MASTER_SCREENS,
   type MasterScreenConfig,
 } from "@/frontend/config/master-data-screens";
-import { useMasterList, useUpdateMaster } from "@/frontend/queries/master-data";
+import {
+  fetchMasterDeleteImpact,
+  useDeleteMaster,
+  useMasterList,
+  useUpdateMaster,
+  type MasterDeleteImpact,
+} from "@/frontend/queries/master-data";
 import type { MasterRecord, MasterType } from "@/shared/master-data";
 import { cn } from "@/frontend/lib/cn";
 import { normalizeText } from "@/shared/normalize";
@@ -40,6 +47,7 @@ export function MasterDataManager({ type }: { type: MasterType }) {
   const list = useMasterList(type);
   // console.log("MasterDataManager render", { type, list, online });
   const update = useUpdateMaster(type);
+  const del = useDeleteMaster(type);
 
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
@@ -47,6 +55,8 @@ export function MasterDataManager({ type }: { type: MasterType }) {
   const [editing, setEditing] = useState<MasterRecord | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [confirming, setConfirming] = useState<MasterRecord | null>(null);
+  const [deleting, setDeleting] = useState<MasterRecord | null>(null);
+  const [impact, setImpact] = useState<MasterDeleteImpact | null>(null);
 
   const rows = useMemo(() => {
     const term = normalizeText(deferredSearch);
@@ -86,6 +96,25 @@ export function MasterDataManager({ type }: { type: MasterType }) {
           ? error.message
           : "Could not update status.",
       );
+    }
+  }
+
+  function askDelete(row: MasterRecord) {
+    setDeleting(row);
+    setImpact(null);
+    void fetchMasterDeleteImpact(type, row.id)
+      .then(setImpact)
+      .catch(() => setImpact(null));
+  }
+
+  async function runDelete(row: MasterRecord) {
+    try {
+      await del.mutateAsync(row.id);
+      toast.success(`${config.title(row as never)} permanently deleted from database.`);
+      setDeleting(null);
+      setImpact(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not delete.");
     }
   }
 
@@ -221,7 +250,7 @@ export function MasterDataManager({ type }: { type: MasterType }) {
                     </dl>
                   )}
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Button
                     variant="outline"
                     size="sm"
@@ -249,6 +278,15 @@ export function MasterDataManager({ type }: { type: MasterType }) {
                       <Power className="size-3.5" aria-hidden /> Reactivate
                     </Button>
                   )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-danger"
+                    onClick={() => askDelete(row)}
+                    disabled={!online}
+                  >
+                    <Trash2 className="size-3.5" aria-hidden /> Delete
+                  </Button>
                 </div>
               </li>
             ))}
@@ -289,6 +327,53 @@ export function MasterDataManager({ type }: { type: MasterType }) {
               onClick={() => confirming && toggleStatus(confirming)}
             >
               Deactivate
+            </Button>
+          </>
+        }
+      />
+
+      <Dialog
+        open={deleting !== null}
+        onClose={() => {
+          setDeleting(null);
+          setImpact(null);
+        }}
+        dismissible={!del.isPending}
+        title={deleting ? `Permanently delete ${config.title(deleting as never)}?` : ""}
+        description={
+          deleting
+            ? type === "categories"
+              ? impact && impact.products > 0
+                ? `This permanently deletes this category from the database. ${impact.products} ${impact.products === 1 ? "tile" : "tiles"} in this category will remain and become uncategorized.`
+                : "This permanently deletes this category from the database. This cannot be undone."
+              : type === "godowns"
+                ? impact && (impact.stockRows > 0 || impact.slipLines > 0)
+                  ? `Warning: this godown has ${impact.stockRows} stock entries and ${impact.slipLines} slip lines. Permanently deleting it removes the godown and its stock/history records from the database.`
+                  : "This permanently deletes this godown and any history records for it from the database. This cannot be undone."
+                : impact && impact.products > 0
+                  ? `Warning: ${impact.products} ${impact.products === 1 ? "tile uses" : "tiles use"} this ${config.singular.toLowerCase()}. Permanently deleting it will also permanently delete those tiles and their stock/history from the database.`
+                  : `This permanently deletes this ${config.singular.toLowerCase()} from the database. This cannot be undone.`
+            : undefined
+        }
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setDeleting(null);
+                setImpact(null);
+              }}
+              disabled={del.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={del.isPending}
+              disabled={!online}
+              onClick={() => deleting && void runDelete(deleting)}
+            >
+              Delete from database
             </Button>
           </>
         }

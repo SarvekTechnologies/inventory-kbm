@@ -1,28 +1,35 @@
 "use client";
 
-import { BookOpenText, X } from "lucide-react";
+import { BookOpenText, Trash2, X } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ProductFinder } from "@/frontend/components/products/product-finder";
+import { shiftISTDate, todayISTDate } from "@/frontend/components/slips/slip-status-badge";
 import { Button } from "@/frontend/components/ui/button";
 import { Card } from "@/frontend/components/ui/card";
 import { Dialog } from "@/frontend/components/ui/dialog";
 import { Input } from "@/frontend/components/ui/input";
 import { Select } from "@/frontend/components/ui/select";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
+import { useToast } from "@/frontend/components/ui/toast";
 import { cn } from "@/frontend/lib/cn";
-import { EMPTY_LEDGER_FILTERS, useLedger, type LedgerFilters } from "@/frontend/queries/ledger";
+import { EMPTY_LEDGER_FILTERS, useDeleteStockMovement, useLedger, type LedgerFilters } from "@/frontend/queries/ledger";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { MOVEMENT_LABEL, type Movement } from "@/frontend/queries/stock";
-import { formatNumber } from "@/shared/catalog";
+import { DATA_RETENTION_DAYS, formatNumber } from "@/shared/catalog";
 import { unitWord } from "@/shared/units";
 
-/** Every stock change, newest first. Entries can't be edited or deleted. */
+/** Stock changes from the last 5 days, newest first. */
 export function LedgerPage() {
+  const toast = useToast();
+  const today = useMemo(() => todayISTDate(), []);
+  const minDay = useMemo(() => shiftISTDate(today, -(DATA_RETENTION_DAYS - 1)), [today]);
   const [filters, setFilters] = useState<LedgerFilters>(EMPTY_LEDGER_FILTERS);
   const [productLabel, setProductLabel] = useState("");
   const [picking, setPicking] = useState(false);
+  const [deleting, setDeleting] = useState<Movement | null>(null);
   const ledger = useLedger(filters);
+  const del = useDeleteStockMovement();
   const godowns = useMasterList("godowns").data ?? [];
   const items = ledger.data?.pages.flatMap((p) => p.items) ?? [];
   const set = (patch: Partial<LedgerFilters>) => setFilters((f) => ({ ...f, ...patch }));
@@ -34,7 +41,7 @@ export function LedgerPage() {
         <h1 className="flex items-center gap-2 text-2xl font-semibold">
           <BookOpenText className="size-6 text-primary" aria-hidden /> Stock history
         </h1>
-        <p className="text-muted">Every stock change, with the balance after it. Entries can&apos;t be edited or deleted.</p>
+        <p className="text-muted">Stock changes from the last {DATA_RETENTION_DAYS} days, with the balance after each change.</p>
       </header>
 
       <Card className="grid gap-2 p-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -57,8 +64,8 @@ export function LedgerPage() {
             </option>
           ))}
         </Select>
-        <Input aria-label="From date" type="date" className="h-12 text-base" value={filters.from} onChange={(e) => set({ from: e.target.value })} />
-        <Input aria-label="To date" type="date" className="h-12 text-base" value={filters.to} onChange={(e) => set({ to: e.target.value })} />
+        <Input aria-label="From date" type="date" min={minDay} max={today} className="h-12 text-base" value={filters.from} onChange={(e) => set({ from: e.target.value })} />
+        <Input aria-label="To date" type="date" min={minDay} max={today} className="h-12 text-base" value={filters.to} onChange={(e) => set({ to: e.target.value })} />
         {filtered && (
           <Button variant="ghost" className="justify-self-start" onClick={() => setFilters(EMPTY_LEDGER_FILTERS)}>
             <X className="size-4" aria-hidden /> Clear filters
@@ -86,6 +93,7 @@ export function LedgerPage() {
                 <th className="p-3 text-right font-medium">Qty</th>
                 <th className="p-3 text-right font-medium">After</th>
                 <th className="p-3 font-medium">By / note</th>
+                <th className="p-3 font-medium"><span className="sr-only">Delete</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -111,6 +119,18 @@ export function LedgerPage() {
                   <td className="p-3 text-sm text-muted">
                     {m.byName ?? ""}
                     {m.note ? `${m.byName ? " · " : ""}${m.note}` : ""}
+                  </td>
+                  <td className="p-3 text-right">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="text-danger"
+                      aria-label={`Delete history entry for ${m.tileCode}`}
+                      title="Delete permanently"
+                      onClick={() => setDeleting(m)}
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                    </Button>
                   </td>
                 </tr>
               ))}
@@ -148,6 +168,37 @@ export function LedgerPage() {
           />
         </div>
       </Dialog>
+
+      <Dialog
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        dismissible={!del.isPending}
+        title="Delete stock history entry permanently?"
+        description="This permanently deletes this history row from the database. Current godown stock counts are not changed."
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setDeleting(null)} disabled={del.isPending}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={del.isPending}
+              onClick={async () => {
+                if (!deleting) return;
+                try {
+                  await del.mutateAsync(deleting.id);
+                  toast.success("History entry deleted from database.");
+                  setDeleting(null);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not delete entry.");
+                }
+              }}
+            >
+              Delete permanently
+            </Button>
+          </>
+        }
+      />
     </div>
   );
 }

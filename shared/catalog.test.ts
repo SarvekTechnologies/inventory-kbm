@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   afterCursorFilter,
+  DATA_RETENTION_DAYS,
   EMPTY_PRODUCT_FILTERS,
   formatQty,
   groupLowStockAlerts,
   likeContains,
   productFiltersFromParams,
   productFiltersToParams,
+  retentionCutoffIso,
   searchTerm,
   sizeFromSearch,
 } from "./catalog";
@@ -89,5 +91,13 @@ describe("groupLowStockAlerts", () => {
     ]);
     expect(grouped[0]!.companies.map((c) => c.companyName)).toEqual(["Alpha", "Zeta"]);
     expect(grouped[0]!.companies[0]!.items.map((i) => i.tileCode)).toEqual(["A-2", "A-10"]);
+  });
+});
+
+describe("retentionCutoffIso", () => {
+  it("keeps 5 days of audit and detail history", () => {
+    expect(DATA_RETENTION_DAYS).toBe(5);
+    const now = Date.parse("2026-12-11T10:00:00.000Z");
+    expect(retentionCutoffIso(DATA_RETENTION_DAYS, now)).toBe("2026-12-06T10:00:00.000Z");
   });
 });

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ApiError, parseJson, withAuth } from "@/backend/http/guard";
-import { createStaff, listStaff, resetStaffPassword, updateStaff } from "@/backend/staff/service";
+import { createStaff, deleteStaff, listStaff, resetStaffPassword, updateStaff } from "@/backend/staff/service";
 import { isUuid } from "@/shared/catalog";
 
 const anyObject = z.record(z.string(), z.unknown());
@@ -27,6 +27,12 @@ export const updateStaffRoute = withAuth<{ uid: string }>("staff.manage", async 
   const { uid } = await params;
   const body = await parseJson(request, anyObject);
   return NextResponse.json(await updateStaff(checkId(uid), body, user), noStore);
+});
+
+/** DELETE /api/staff/{uid} */
+export const deleteStaffRoute = withAuth<{ uid: string }>("staff.manage", async (_request, { user, params }) => {
+  const { uid } = await params;
+  return NextResponse.json(await deleteStaff(checkId(uid), user), noStore);
 });
 
 /** POST /api/staff/{uid}/password */

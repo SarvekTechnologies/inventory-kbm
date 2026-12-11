@@ -9,6 +9,7 @@ import {
   Power,
   PowerOff,
   Search,
+  Trash2,
   Users,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -26,6 +27,7 @@ import { ApiClientError } from "@/frontend/lib/api-client";
 import { cn } from "@/frontend/lib/cn";
 import {
   useCreateStaff,
+  useDeleteStaff,
   useResetPassword,
   useStaffList,
   useUpdateStaff,
@@ -62,12 +64,14 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
   const create = useCreateStaff();
   const update = useUpdateStaff();
   const reset = useResetPassword();
+  const del = useDeleteStaff();
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<"active" | "inactive" | "all">("active");
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<StaffMember | null>(null);
   const [confirm, setConfirm] = useState<StaffMember | null>(null);
+  const [deleting, setDeleting] = useState<StaffMember | null>(null);
   const [resetFor, setResetFor] = useState<StaffMember | null>(null);
   const [revealed, setRevealed] = useState<{
     email: string;
@@ -169,6 +173,20 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
         error instanceof ApiClientError
           ? error.message
           : "Could not reset the password.",
+      );
+    }
+  }
+
+  async function doDelete(s: StaffMember) {
+    try {
+      await del.mutateAsync(s.id);
+      toast.success(`${s.fullName} permanently deleted from database.`);
+      setDeleting(null);
+    } catch (error) {
+      toast.error(
+        error instanceof ApiClientError
+          ? error.message
+          : "Could not delete the account.",
       );
     }
   }
@@ -308,6 +326,17 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
                         <Power className="size-3.5" aria-hidden /> Reactivate
                       </Button>
                     ))}
+                  {s.id !== currentUid && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-danger"
+                      disabled={!online}
+                      onClick={() => setDeleting(s)}
+                    >
+                      <Trash2 className="size-3.5" aria-hidden /> Delete
+                    </Button>
+                  )}
                 </div>
               </li>
             ))}
@@ -471,6 +500,32 @@ export function StaffManager({ currentUid }: { currentUid: string }) {
               onClick={() => resetFor && doReset(resetFor)}
             >
               Generate new password
+            </Button>
+          </>
+        }
+      />
+
+      <Dialog
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        dismissible={!del.isPending}
+        title={deleting ? `Permanently delete ${deleting.fullName}?` : ""}
+        description="This permanently removes their login and profile from the database. Past slips remain without a user link. This cannot be undone."
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => setDeleting(null)}
+              disabled={del.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={del.isPending}
+              onClick={() => deleting && void doDelete(deleting)}
+            >
+              Delete from database
             </Button>
           </>
         }

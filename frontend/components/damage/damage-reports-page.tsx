@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ImageIcon } from "lucide-react";
+import { AlertTriangle, ImageIcon, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { qtyText } from "@/frontend/components/display/display-shared";
@@ -22,6 +22,7 @@ import {
   DAMAGE_STATUS_TONE,
   useDamageAction,
   useDamageReports,
+  useDeleteDamageReport,
   type DamageAction,
   type DamageReport,
   type DamageStatus,
@@ -87,6 +88,10 @@ export function DamageReportsList({ area }: { area: "admin" | "staff" }) {
 
 function ReportCard({ report: r, area }: { report: DamageReport; area: "admin" | "staff" }) {
   const admin = area === "admin";
+  const toast = useToast();
+  const del = useDeleteDamageReport();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
   return (
     <Card className="flex flex-col gap-3 p-4">
       <div className="flex flex-wrap items-start gap-3">
@@ -113,7 +118,21 @@ function ReportCard({ report: r, area }: { report: DamageReport; area: "admin" |
             {admin && r.reportedByName ? ` by ${r.reportedByName}` : ""}
           </p>
         </div>
-        <p className="shrink-0 text-right text-lg font-semibold text-danger tabular-nums">{qtyText(r.qty, r)}</p>
+        <div className="flex shrink-0 items-start gap-2">
+          <p className="text-right text-lg font-semibold text-danger tabular-nums">{qtyText(r.qty, r)}</p>
+          {admin && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-danger"
+              aria-label={`Delete ${r.reportNo} permanently`}
+              title="Delete permanently"
+              onClick={() => setConfirmDelete(true)}
+            >
+              <Trash2 className="size-4" aria-hidden />
+            </Button>
+          )}
+        </div>
       </div>
       <p className="rounded-control bg-surface-muted px-3 py-2">{r.reason}</p>
       {r.photoPaths.length > 0 && <ReportPhotos report={r} />}
@@ -125,6 +144,42 @@ function ReportCard({ report: r, area }: { report: DamageReport; area: "admin" |
         </p>
       )}
       {r.status === "pending" && <ReportActions report={r} admin={admin} />}
+
+      {admin && (
+        <Dialog
+          open={confirmDelete}
+          onClose={() => setConfirmDelete(false)}
+          dismissible={!del.isPending}
+          title={`Delete ${r.reportNo} permanently?`}
+          description={
+            r.status === "approved"
+              ? "This permanently removes this damage report and its photos from the database. Damaged stock counts in godowns stay as they are now."
+              : "This permanently deletes this damage report and its photos from the database. This cannot be undone."
+          }
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setConfirmDelete(false)} disabled={del.isPending}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                loading={del.isPending}
+                onClick={async () => {
+                  try {
+                    await del.mutateAsync(r.id);
+                    toast.success(`${r.reportNo} deleted from database.`);
+                    setConfirmDelete(false);
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Could not delete report.");
+                  }
+                }}
+              >
+                Delete permanently
+              </Button>
+            </>
+          }
+        />
+      )}
     </Card>
   );
 }

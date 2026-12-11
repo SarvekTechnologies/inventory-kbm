@@ -3,8 +3,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { assertOnline, unwrap } from "@/frontend/lib/db-errors";
 import { getSupabase } from "@/frontend/lib/supabase";
+import { inventoryKeys } from "@/frontend/queries/inventory";
+import { thumbPath } from "@/frontend/queries/product-photos";
 import type { MasterRecord, MasterType } from "@/shared/master-data";
 import { compareNatural } from "@/shared/normalize";
+import { BUCKETS } from "@/shared/supabase-config";
 
 /**
  * Master-data lists are small (tens to a few hundred rows), so each is read
@@ -115,5 +118,57 @@ export function useUpdateMaster(type: MasterType) {
       return { id, changed: Object.keys(columns) };
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: masterKeys.list(type) }),
+  });
+}
+
+export interface MasterDeleteImpact {
+  products: number;
+  stockRows: number;
+  slipLines: number;
+}
+
+export async function fetchMasterDeleteImpact(type: MasterType, id: string): Promise<MasterDeleteImpact> {
+  const res = unwrap(await getSupabase().rpc("master_delete_impact", { p_type: type, p_id: id })) as {
+    products?: number;
+    stock_rows?: number;
+    slip_lines?: number;
+  };
+  return {
+    products: Number(res.products ?? 0),
+    stockRows: Number(res.stock_rows ?? 0),
+    slipLines: Number(res.slip_lines ?? 0),
+  };
+}
+
+export function useDeleteMaster(type: MasterType) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      assertOnline();
+      const supabase = getSupabase();
+      const res = unwrap(await supabase.rpc("delete_master_permanently", { p_type: type, p_id: id })) as {
+        id: string;
+        name: string;
+        product_images?: string[];
+        slip_files?: string[];
+      };
+      const prodPaths = (res.product_images ?? []).flatMap((p) => [p, thumbPath(p)]);
+      if (prodPaths.length) {
+        await supabase.storage.from(BUCKETS.productImages).remove(prodPaths).catch(() => undefined);
+      }
+      if (res.slip_files?.length) {
+        await supabase.storage.from(BUCKETS.slipUploads).remove(res.slip_files).catch(() => undefined);
+      }
+      return res;
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: masterKeys.list(type) });
+      void qc.invalidateQueries({ queryKey: inventoryKeys.all });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+      void qc.invalidateQueries({ queryKey: ["slips"] });
+      void qc.invalidateQueries({ queryKey: ["ledger"] });
+      void qc.invalidateQueries({ queryKey: ["display"] });
+      void qc.invalidateQueries({ queryKey: ["damage"] });
+    },
   });
 }

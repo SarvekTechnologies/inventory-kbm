@@ -10,23 +10,27 @@ import { fmtDateTime } from "@/frontend/components/slips/slip-status-badge";
 import { Badge } from "@/frontend/components/ui/badge";
 import { Button } from "@/frontend/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/frontend/components/ui/card";
+import { Dialog } from "@/frontend/components/ui/dialog";
 import { Field, Input } from "@/frontend/components/ui/input";
 import { Select } from "@/frontend/components/ui/select";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { useToast } from "@/frontend/components/ui/toast";
-import { useDamagedStock, useDamageResolutions, useResolveDamage, type DamagedStockRow } from "@/frontend/queries/damage";
+import { useDamagedStock, useDamageResolutions, useDeleteDamageResolution, useResolveDamage, type DamageResolution, type DamagedStockRow } from "@/frontend/queries/damage";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { productImageUrl } from "@/frontend/queries/product-photos";
 import { sqftPerPieceFromSize } from "@/shared/boxes";
-import { formatNumber } from "@/shared/catalog";
+import { DATA_RETENTION_DAYS, formatNumber } from "@/shared/catalog";
 import { quantityLabel } from "@/shared/units";
 
-/** Admin: damaged stock in each godown, and what was done with it. */
+/** Admin: damaged stock in each godown, and what was done with it (last 5 days). */
 export function DamagedStockPage() {
+  const toast = useToast();
   const godowns = useMasterList("godowns").data ?? [];
   const [godownId, setGodownId] = useState("");
+  const [deletingRes, setDeletingRes] = useState<DamageResolution | null>(null);
   const rows = useDamagedStock(godownId);
   const history = useDamageResolutions(godownId);
+  const delRes = useDeleteDamageResolution();
 
   const groups = new Map<string, DamagedStockRow[]>();
   for (const r of rows.data ?? []) groups.set(r.godownName, [...(groups.get(r.godownName) ?? []), r]);
@@ -87,7 +91,7 @@ export function DamagedStockPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Written off and repaired</CardTitle>
+          <CardTitle>Written off and repaired (last {DATA_RETENTION_DAYS} days)</CardTitle>
         </CardHeader>
         <CardContent>
           {history.isPending ? (
@@ -95,12 +99,12 @@ export function DamagedStockPage() {
           ) : history.isError ? (
             <p className="text-danger">{history.error.message}</p>
           ) : history.data.length === 0 ? (
-            <p className="text-muted">Nothing yet.</p>
+            <p className="text-muted">Nothing in the last {DATA_RETENTION_DAYS} days.</p>
           ) : (
             <ul className="flex flex-col divide-y divide-border">
               {history.data.map((h) => (
-                <li key={h.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2.5">
-                  <span>
+                <li key={h.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5">
+                  <span className="min-w-0 flex-1">
                     <span className="font-semibold">{h.txnNo}</span> <Badge tone={h.kind === "repaired" ? "success" : "danger"}>{h.kind === "repaired" ? "Repaired" : "Written off"}</Badge>
                     <span className="block text-sm text-muted">
                       {h.tileCode} · {h.godownName} · {fmtDateTime(h.createdAt)}
@@ -108,13 +112,56 @@ export function DamagedStockPage() {
                       {h.note ? ` — ${h.note}` : ""}
                     </span>
                   </span>
-                  <span className="font-semibold tabular-nums">{qtyText(h.qty, h)}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold tabular-nums">{qtyText(h.qty, h)}</span>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="text-danger"
+                      aria-label={`Delete ${h.txnNo} permanently`}
+                      title="Delete permanently"
+                      onClick={() => setDeletingRes(h)}
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                    </Button>
+                  </div>
                 </li>
               ))}
             </ul>
           )}
         </CardContent>
       </Card>
+
+      <Dialog
+        open={deletingRes !== null}
+        onClose={() => setDeletingRes(null)}
+        dismissible={!delRes.isPending}
+        title={deletingRes ? `Delete ${deletingRes.txnNo} permanently?` : ""}
+        description="This permanently removes this damage resolution entry from the database."
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setDeletingRes(null)} disabled={delRes.isPending}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={delRes.isPending}
+              onClick={async () => {
+                if (!deletingRes) return;
+                try {
+                  await delRes.mutateAsync(deletingRes.id);
+                  toast.success(`${deletingRes.txnNo} deleted from database.`);
+                  setDeletingRes(null);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not delete entry.");
+                }
+              }}
+            >
+              Delete permanently
+            </Button>
+          </>
+        }
+      />
     </div>
   );
 }

@@ -299,7 +299,7 @@ export function AdminDashboard() {
       return (
         <DashboardCard
           title="Today's slips & finalization summary"
-          subtitle="Today's loading slips, admin finalization tracking, godown deductions, and permanent audit history (IST)"
+          subtitle="Today's loading slips, admin finalization tracking, godown deductions, and 5-day history (IST)"
           action={
             <Link href="/admin/slips" className="text-sm font-medium text-primary hover:underline">
               Manage slips

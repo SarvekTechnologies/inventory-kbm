@@ -1,14 +1,16 @@
 "use client";
 
-import { FileText, Paperclip, Plus, RefreshCw, Upload } from "lucide-react";
+import { FileText, Paperclip, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { SlipStatusBadge, fmtDateTime } from "@/frontend/components/slips/slip-status-badge";
 import { Button } from "@/frontend/components/ui/button";
 import { Card } from "@/frontend/components/ui/card";
+import { Dialog } from "@/frontend/components/ui/dialog";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
+import { useToast } from "@/frontend/components/ui/toast";
 import { cn } from "@/frontend/lib/cn";
-import { useSlipList, type SlipSummary } from "@/frontend/queries/slips";
+import { useDeleteSlip, useSlipList, type SlipSummary } from "@/frontend/queries/slips";
 import { SLIP_STATUS_LABEL, STAFF_SLIP_DAYS, type SlipStatus } from "@/shared/slips";
 
 const ADMIN_TABS: { value: SlipStatus | ""; label: string }[] = [
@@ -82,7 +84,10 @@ function NewSlipButtons({ base }: { base: "/admin" | "/staff" }) {
 }
 
 function SlipList({ scope, status, base }: { scope: "mine" | "all"; status: SlipStatus | ""; base: string }) {
+  const toast = useToast();
   const list = useSlipList(scope, status);
+  const del = useDeleteSlip();
+  const [deleting, setDeleting] = useState<SlipSummary | null>(null);
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
 
   if (list.isPending) {
@@ -111,7 +116,13 @@ function SlipList({ scope, status, base }: { scope: "mine" | "all"; status: Slip
     <div className="flex flex-col gap-2">
       <ul className="flex flex-col gap-2">
         {items.map((s) => (
-          <SlipItem key={s.id} slip={s} href={`${base}/slips/${s.id}`} showCreator={scope === "all"} />
+          <SlipItem
+            key={s.id}
+            slip={s}
+            href={`${base}/slips/${s.id}`}
+            showCreator={scope === "all"}
+            onDelete={scope === "all" ? () => setDeleting(s) : undefined}
+          />
         ))}
       </ul>
       {list.hasNextPage && (
@@ -119,15 +130,60 @@ function SlipList({ scope, status, base }: { scope: "mine" | "all"; status: Slip
           Load more
         </Button>
       )}
+      <Dialog
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        dismissible={!del.isPending}
+        title={deleting ? `Delete ${deleting.slipNo} permanently?` : ""}
+        description={
+          deleting?.status === "finalized"
+            ? "This permanently deletes the slip, its lines, its stock ledger rows, and any uploaded files from the database. Current godown stock does NOT change."
+            : "This permanently deletes this slip, its lines, and any uploaded files from the database. This cannot be undone."
+        }
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setDeleting(null)} disabled={del.isPending}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={del.isPending}
+              onClick={async () => {
+                if (!deleting) return;
+                try {
+                  await del.mutateAsync(deleting.id);
+                  toast.success(`Slip ${deleting.slipNo} deleted from database.`);
+                  setDeleting(null);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not delete slip.");
+                  setDeleting(null);
+                }
+              }}
+            >
+              Delete permanently
+            </Button>
+          </>
+        }
+      />
     </div>
   );
 }
 
-function SlipItem({ slip: s, href, showCreator }: { slip: SlipSummary; href: string; showCreator: boolean }) {
+function SlipItem({
+  slip: s,
+  href,
+  showCreator,
+  onDelete,
+}: {
+  slip: SlipSummary;
+  href: string;
+  showCreator: boolean;
+  onDelete?: () => void;
+}) {
   return (
     <li>
-      <Link href={href} className="block rounded-card focus-visible:outline-2 focus-visible:outline-ring">
-        <Card className="flex items-center gap-3 p-4 hover:border-primary">
+      <Card className="flex items-center gap-2 p-2 hover:border-primary">
+        <Link href={href} className="flex min-w-0 flex-1 items-center gap-3 rounded-control p-2 focus-visible:outline-2 focus-visible:outline-ring">
           <FileText className="size-6 shrink-0 text-primary" aria-hidden />
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-2 text-base font-semibold">
@@ -149,8 +205,20 @@ function SlipItem({ slip: s, href, showCreator }: { slip: SlipSummary; href: str
           <span className="shrink-0 text-sm text-muted">
             {s.lineCount} {s.lineCount === 1 ? "line" : "lines"}
           </span>
-        </Card>
-      </Link>
+        </Link>
+        {onDelete && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="shrink-0 text-danger"
+            aria-label={`Delete ${s.slipNo} permanently`}
+            title="Delete permanently"
+            onClick={onDelete}
+          >
+            <Trash2 className="size-4" aria-hidden />
+          </Button>
+        )}
+      </Card>
     </li>
   );
 }

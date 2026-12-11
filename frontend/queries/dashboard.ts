@@ -193,7 +193,7 @@ export interface TodaySlipRecord {
   customerName: string | null;
   vehicleNo: string | null;
   createdAt: string;
-  createdBy: string;
+  createdBy: string | null;
   createdByName: string | null;
   finalizedAt: string | null;
   finalizedBy: string | null;
@@ -261,7 +261,7 @@ interface RawTodaySlipSummary {
     customer_name: string | null;
     vehicle_no: string | null;
     created_at: string;
-    created_by: string;
+    created_by: string | null;
     created_by_name: string | null;
     finalized_at: string | null;
     finalized_by: string | null;
@@ -363,7 +363,7 @@ export interface FinalizationHistoryRow {
   slipNo: string;
   status: SlipStatus;
   createdAt: string;
-  createdBy: string;
+  createdBy: string | null;
   createdByName: string | null;
   finalizedAt: string | null;
   finalizedBy: string | null;

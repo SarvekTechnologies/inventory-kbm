@@ -1,11 +1,13 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { assertOnline, toClientError, unwrap } from "@/frontend/lib/db-errors";
+import { assertOnline, unwrap } from "@/frontend/lib/db-errors";
 import { getSupabase } from "@/frontend/lib/supabase";
 import { inventoryKeys } from "@/frontend/queries/inventory";
-import type { StockUnit } from "@/shared/catalog";
+import { thumbPath } from "@/frontend/queries/product-photos";
+import { retentionCutoffIso, type StockUnit } from "@/shared/catalog";
 import type { Database } from "@/shared/database.types";
+import { BUCKETS } from "@/shared/supabase-config";
 
 /**
  * Stock changes always go through database functions (admin only). Each
@@ -127,25 +129,39 @@ export function useUpdateProduct() {
 }
 
 /**
- * Deletes a product that has never had stock or slips. Anything with
- * history is refused by the database (foreign keys); mark it
- * "No longer sold" instead.
+ * Permanently deletes a product and all rows/photos referencing it from the
+ * database and storage (admin only).
  */
 export function useDeleteProduct() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
       assertOnline();
-      const { error } = await getSupabase().from("products").delete().eq("id", id);
-      if (error) {
-        const e = toClientError(error);
-        if (e.code === "in-use") {
-          e.message = "This tile has stock history or slips, so it can't be deleted. Mark it as \"No longer sold\" instead.";
-        }
-        throw e;
+      const supabase = getSupabase();
+      const res = unwrap(await supabase.rpc("delete_product_permanently", { p_product_id: id })) as {
+        id: string;
+        tile_code: string;
+        product_images?: string[];
+        slip_files?: string[];
+      };
+      const prodPaths = (res.product_images ?? []).flatMap((p) => [p, thumbPath(p)]);
+      if (prodPaths.length) {
+        await supabase.storage.from(BUCKETS.productImages).remove(prodPaths).catch(() => undefined);
       }
+      if (res.slip_files?.length) {
+        await supabase.storage.from(BUCKETS.slipUploads).remove(res.slip_files).catch(() => undefined);
+      }
+      return res;
     },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: inventoryKeys.all }),
+    onSuccess: (_res, id) => {
+      void qc.invalidateQueries({ queryKey: inventoryKeys.all });
+      void qc.removeQueries({ queryKey: inventoryKeys.product(id) });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+      void qc.invalidateQueries({ queryKey: ["ledger"] });
+      void qc.invalidateQueries({ queryKey: ["slips"] });
+      void qc.invalidateQueries({ queryKey: ["display"] });
+      void qc.invalidateQueries({ queryKey: ["damage"] });
+    },
   });
 }
 
@@ -215,6 +231,7 @@ export function useProductMovements(productId: string, limit = 10) {
           .from("stock_movements")
           .select(MOVEMENT_COLUMNS)
           .eq("product_id", productId)
+          .gte("created_at", retentionCutoffIso())
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
           .limit(limit),

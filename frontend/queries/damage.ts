@@ -6,7 +6,8 @@ import { getSupabase } from "@/frontend/lib/supabase";
 import { inventoryKeys } from "@/frontend/queries/inventory";
 import { uploadSlipFile } from "@/frontend/queries/slips";
 import { fetchNames } from "@/frontend/queries/stock";
-import type { StockUnit } from "@/shared/catalog";
+import { retentionCutoffIso, type StockUnit } from "@/shared/catalog";
+import { BUCKETS } from "@/shared/supabase-config";
 
 /**
  * Damage reports. Staff (or an admin) report damaged stock with photos; an
@@ -98,7 +99,12 @@ export function useDamageReports(f: { status: DamageStatus | "all"; godownId: st
         .select(`id, report_no, status, product_id, godown_id, qty, reason, photo_paths, reported_by, created_at, decided_by, decided_at, decision_note, version, ${TILE}, godowns(name)`)
         .order("created_at", { ascending: false })
         .limit(100);
-      if (f.status !== "all") q = q.eq("status", f.status);
+      if (f.status !== "all") {
+        q = q.eq("status", f.status);
+        if (f.status !== "pending") q = q.gte("created_at", retentionCutoffIso());
+      } else {
+        q = q.or(`status.eq.pending,created_at.gte.${retentionCutoffIso()}`);
+      }
       if (f.godownId) q = q.eq("godown_id", f.godownId);
       const rows = unwrap(await q) as unknown as {
         id: number;
@@ -209,6 +215,7 @@ export function useDamageResolutions(godownId: string) {
       let q = getSupabase()
         .from("damage_resolutions")
         .select(`id, txn_no, kind, product_id, godown_id, qty, note, created_by, created_at, ${TILE}, godowns(name)`)
+        .gte("created_at", retentionCutoffIso())
         .order("created_at", { ascending: false })
         .limit(50);
       if (godownId) q = q.eq("godown_id", godownId);
@@ -306,6 +313,37 @@ export function useResolveDamage() {
         p_note: v.note || undefined,
       });
       return unwrap(res) as unknown as { txn_no: string; damaged_left: number };
+    },
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteDamageReport() {
+  const invalidate = useInvalidateDamage();
+  return useMutation({
+    mutationFn: async (id: number) => {
+      assertOnline();
+      const supabase = getSupabase();
+      const res = unwrap(await supabase.rpc("delete_damage_report_permanently", { p_id: id })) as {
+        id: number;
+        report_no: string;
+        slip_files?: string[];
+      };
+      if (res.slip_files?.length) {
+        await supabase.storage.from(BUCKETS.slipUploads).remove(res.slip_files).catch(() => undefined);
+      }
+      return res;
+    },
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteDamageResolution() {
+  const invalidate = useInvalidateDamage();
+  return useMutation({
+    mutationFn: async (id: number) => {
+      assertOnline();
+      return unwrap(await getSupabase().rpc("delete_damage_resolution_permanently", { p_id: id }));
     },
     onSuccess: invalidate,
   });

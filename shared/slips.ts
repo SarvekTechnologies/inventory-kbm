@@ -332,6 +332,39 @@ export function draftToSummaryItem(line: SlipLineDraft, resolvedGodownId: string
   };
 }
 
+export interface WaitingSlipRef {
+  id: string;
+  slipNo: string;
+  createdAt: string;
+}
+
+/**
+ * Given a waiting queue ordered newest-first (createdAt desc, id desc) and the
+ * slip just finalized, chooses the next slip to review:
+ *  - Moves to the next slip after it (so starting from first moves to second).
+ *  - If it was the last slip, moves to the previous one (so starting from last moves to second-last).
+ */
+export function pickAdjacentWaitingSlip(
+  waitingSlips: readonly WaitingSlipRef[],
+  currentCreatedAt: string,
+  currentId: string,
+): WaitingSlipRef | null {
+  const remaining = waitingSlips.filter((s) => s.id !== currentId);
+  if (remaining.length === 0) return null;
+  const next = remaining.find(
+    (s) => s.createdAt < currentCreatedAt || (s.createdAt === currentCreatedAt && s.id < currentId),
+  );
+  if (next) return next;
+  // Current was at/past the end of the queue: take the closest one before it (second-last).
+  for (let i = remaining.length - 1; i >= 0; i--) {
+    const prev = remaining[i]!;
+    if (prev.createdAt > currentCreatedAt || (prev.createdAt === currentCreatedAt && prev.id > currentId)) {
+      return prev;
+    }
+  }
+  return remaining[remaining.length - 1] ?? null;
+}
+
 /**
  * Dynamically calculates total boxes (using each product's pieces-per-box conversion)
  * and a godown-wise breakdown, keeping loose pieces, Piece-only, and Bag totals clear.

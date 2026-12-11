@@ -533,7 +533,7 @@ export type Database = {
           attachment_type: string | null
           cancelled_at: string | null
           created_at: string
-          created_by: string
+          created_by: string | null
           customer_name: string | null
           extra_attachment_paths: string[]
           finalized_at: string | null
@@ -561,7 +561,7 @@ export type Database = {
           attachment_type?: string | null
           cancelled_at?: string | null
           created_at?: string
-          created_by: string
+          created_by?: string | null
           customer_name?: string | null
           extra_attachment_paths?: string[]
           finalized_at?: string | null
@@ -588,7 +588,7 @@ export type Database = {
           attachment_type?: string | null
           cancelled_at?: string | null
           created_at?: string
-          created_by?: string
+          created_by?: string | null
           customer_name?: string | null
           extra_attachment_paths?: string[]
           finalized_at?: string | null
@@ -1045,7 +1045,7 @@ export type Database = {
           attachment_type: string | null
           cancelled_at: string | null
           created_at: string
-          created_by: string
+          created_by: string | null
           customer_name: string | null
           extra_attachment_paths: string[]
           finalized_at: string | null
@@ -1101,6 +1101,14 @@ export type Database = {
         Args: { p_id: number; p_note?: string; p_version: number }
         Returns: Json
       }
+      begin_extra_data_cleanup: {
+        Args: { p_days?: number }
+        Returns: {
+          kind: string
+          photo_paths: string[]
+          record_id: number
+        }[]
+      }
       begin_slip_cleanup: {
         Args: { p_days?: number }
         Returns: {
@@ -1118,6 +1126,10 @@ export type Database = {
       }
       cancel_slip: {
         Args: { p_slip_id: string; p_version: number }
+        Returns: Json
+      }
+      clear_audit_logs: {
+        Args: Record<PropertyKey, never>
         Returns: Json
       }
       company_stock_summary: {
@@ -1193,8 +1205,48 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Database["public"]["Enums"]["app_role"]
       }
+      delete_audit_log_permanently: {
+        Args: { p_id: number }
+        Returns: Json
+      }
+      delete_damage_report_permanently: {
+        Args: { p_id: number }
+        Returns: Json
+      }
+      delete_damage_resolution_permanently: {
+        Args: { p_id: number }
+        Returns: Json
+      }
+      delete_display_location_permanently: {
+        Args: { p_id: string }
+        Returns: Json
+      }
+      delete_display_movement_permanently: {
+        Args: { p_id: number }
+        Returns: Json
+      }
+      delete_master_permanently: {
+        Args: { p_id: string; p_type: string }
+        Returns: Json
+      }
+      delete_product_permanently: {
+        Args: { p_product_id: string }
+        Returns: Json
+      }
+      delete_slip_permanently: {
+        Args: { p_slip_id: string }
+        Returns: Json
+      }
+      delete_stock_movement_permanently: {
+        Args: { p_id: number }
+        Returns: Json
+      }
       finalize_slip: {
         Args: { p_slip_id: string; p_version: number }
+        Returns: Json
+      }
+      finish_extra_data_cleanup: {
+        Args: { p_cleaned_damage_ids?: number[]; p_days?: number }
         Returns: Json
       }
       finish_slip_cleanup: {
@@ -1225,6 +1277,10 @@ export type Database = {
           tile_code: string
           total_qty: number
         }[]
+      }
+      master_delete_impact: {
+        Args: { p_id: string; p_type: string }
+        Returns: Json
       }
       normalize_text: { Args: { t: string }; Returns: string }
       receive_stock: {
@@ -1304,7 +1360,7 @@ export type Database = {
         Returns: {
           company_name: string | null
           created_at: string
-          created_by: string
+          created_by: string | null
           created_by_name: string | null
           deducted_qty: number | null
           finalized_at: string | null

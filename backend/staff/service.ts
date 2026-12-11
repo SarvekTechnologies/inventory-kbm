@@ -146,3 +146,24 @@ export async function resetStaffPassword(id: string, body: unknown, actor: Sessi
   await audit(actor, "staff.password_reset", id, {});
   return { generatedPassword: parsed.data.password ? null : password };
 }
+
+export async function deleteStaff(id: string, actor: SessionUser): Promise<{ ok: true }> {
+  if (id === actor.uid) {
+    throw new ApiError(409, "self-lockout", "You can't delete your own account.");
+  }
+  const admin = supabaseAdmin();
+  const { data: existing, error: le } = await admin.from("profiles").select("id, full_name").eq("id", id).maybeSingle();
+  if (le) throw fromDbError(le);
+  if (!existing) throw new ApiError(404, "not-found", "Account not found.");
+
+  const { error: authErr } = await admin.auth.admin.deleteUser(id);
+  if (authErr && authErr.status !== 404) {
+    throw new ApiError(500, "server-error", "Could not delete the login. Please try again.");
+  }
+  // Ensure profile row is gone even if auth user was already missing.
+  const { error: profErr } = await admin.from("profiles").delete().eq("id", id);
+  if (profErr) throw fromDbError(profErr);
+
+  await audit(actor, "staff.delete", id, { name: existing.full_name });
+  return { ok: true };
+}

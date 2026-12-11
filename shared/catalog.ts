@@ -16,6 +16,13 @@ export const PRODUCTS_PAGE_SIZE = 10;
 /** Most sizes that can be picked at once. */
 export const MAX_SIZE_FILTERS = 12;
 
+/** Days of audit logs and historical details kept and displayed. */
+export const DATA_RETENTION_DAYS = 5;
+
+export function retentionCutoffIso(days = DATA_RETENTION_DAYS, nowMs = Date.now()): string {
+  return new Date(nowMs - days * 86_400_000).toISOString();
+}
+
 export interface ProductFilters {
   /** Empty = search across all companies. */
   companyId: string;

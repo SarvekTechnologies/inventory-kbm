@@ -39,7 +39,7 @@ export interface SlipSummary {
   customerName: string | null;
   vehicleNo: string | null;
   createdAt: string;
-  createdBy: string;
+  createdBy: string | null;
   createdByName: string | null;
   lineCount: number;
   hasAttachment: boolean;
@@ -56,7 +56,7 @@ interface RawSummary {
   customer_name: string | null;
   vehicle_no: string | null;
   created_at: string;
-  created_by: string;
+  created_by: string | null;
   attachment_path: string | null;
   loading_slip_items: { count: number }[];
 }
@@ -98,7 +98,7 @@ export function useSlipList(scope: "mine" | "all", status: SlipStatus | "" = "")
         vehicleNo: r.vehicle_no,
         createdAt: r.created_at,
         createdBy: r.created_by,
-        createdByName: names.get(r.created_by) ?? null,
+        createdByName: r.created_by ? (names.get(r.created_by) ?? null) : null,
         lineCount: r.loading_slip_items[0]?.count ?? 0,
         hasAttachment: Boolean(r.attachment_path),
       }));
@@ -188,7 +188,7 @@ export async function fetchSlip(id: string): Promise<SlipDetail | null> {
     notes: s.notes,
     createdAt: s.created_at,
     createdBy: s.created_by,
-    createdByName: names.get(s.created_by) ?? null,
+    createdByName: s.created_by ? (names.get(s.created_by) ?? null) : null,
     version: s.version,
     attachmentPath: s.attachment_path,
     attachmentType: s.attachment_type === "pdf" ? "pdf" : s.attachment_type === "image" ? "image" : null,
@@ -357,6 +357,69 @@ export function useSlipAction() {
   });
 }
 
+/**
+ * Finds the adjacent waiting (submitted) slip to open after finalizing a slip:
+ *  - First looks for the next slip after (createdAt, id) in newest-first order
+ *    (starting from first -> moves to second).
+ *  - If none (meaning the finalized slip was the last one), falls back to the
+ *    previous waiting slip (starting from last -> moves to second-last).
+ */
+export async function findAdjacentWaitingSlip(
+  createdAt: string,
+  id: string,
+): Promise<{ id: string; slipNo: string } | null> {
+  const supabase = getSupabase();
+  const nextRows = unwrap(
+    await supabase
+      .from("loading_slips")
+      .select("id, slip_no")
+      .eq("status", "submitted")
+      .neq("id", id)
+      .or(`created_at.lt."${createdAt}",and(created_at.eq."${createdAt}",id.lt.${id})`)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(1),
+  );
+  if (nextRows[0]) return { id: nextRows[0].id, slipNo: nextRows[0].slip_no };
+
+  const prevRows = unwrap(
+    await supabase
+      .from("loading_slips")
+      .select("id, slip_no")
+      .eq("status", "submitted")
+      .neq("id", id)
+      .or(`created_at.gt."${createdAt}",and(created_at.eq."${createdAt}",id.gt.${id})`)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(1),
+  );
+  return prevRows[0] ? { id: prevRows[0].id, slipNo: prevRows[0].slip_no } : null;
+}
+
+export function useDeleteSlip() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      assertOnline();
+      const res = unwrap(await getSupabase().rpc("delete_slip_permanently", { p_slip_id: id })) as {
+        id: string;
+        slip_no: string;
+        slip_files?: string[];
+      };
+      if (res.slip_files?.length) {
+        await getSupabase().storage.from(BUCKETS.slipUploads).remove(res.slip_files).catch(() => undefined);
+      }
+      return res;
+    },
+    onSuccess: (_res, id) => {
+      void qc.invalidateQueries({ queryKey: slipKeys.all });
+      void qc.removeQueries({ queryKey: slipKeys.detail(id) });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+      void qc.invalidateQueries({ queryKey: ["ledger"] });
+    },
+  });
+}
+
 const CLEANUP_FLAG = "kbm:slips-cleanup-checked";
 
 /**
@@ -370,9 +433,20 @@ export function useOldSlipCleanup(enabled: boolean) {
     if (!enabled || typeof window === "undefined") return;
     if (window.sessionStorage.getItem(CLEANUP_FLAG)) return;
     window.sessionStorage.setItem(CLEANUP_FLAG, "1");
-    apiFetch<{ ran: boolean; deletedSlips: number; keptSlipsFilesRemoved: number }>("/api/slips/cleanup", { method: "POST", body: {} })
+    apiFetch<{
+      ran: boolean;
+      deletedSlips: number;
+      keptSlipsFilesRemoved: number;
+      auditDeleted?: number;
+      extraDeleted?: number;
+    }>("/api/slips/cleanup", { method: "POST", body: {} })
       .then((r) => {
         if (r.deletedSlips || r.keptSlipsFilesRemoved) void qc.invalidateQueries({ queryKey: slipKeys.all });
+        if (r.auditDeleted) void qc.invalidateQueries({ queryKey: ["audit"] });
+        if (r.extraDeleted) {
+          void qc.invalidateQueries({ queryKey: ["display"] });
+          void qc.invalidateQueries({ queryKey: ["damage"] });
+        }
       })
       .catch(() => window.sessionStorage.removeItem(CLEANUP_FLAG));
   }, [enabled, qc]);

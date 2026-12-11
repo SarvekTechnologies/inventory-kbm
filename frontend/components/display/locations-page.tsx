@@ -1,6 +1,6 @@
 "use client";
 
-import { MapPin, Pencil, Plus, Power, PowerOff } from "lucide-react";
+import { MapPin, Pencil, Plus, Power, PowerOff, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { DisplayHeader } from "@/frontend/components/display/display-shared";
 import { Badge } from "@/frontend/components/ui/badge";
@@ -14,6 +14,7 @@ import { cn } from "@/frontend/lib/cn";
 import {
   locationLabel,
   spotLabel,
+  useDeleteDisplayLocation,
   useDisplayLocations,
   useSaveDisplayLocation,
   type DisplayLocation,
@@ -27,7 +28,9 @@ export function DisplayLocationsPage() {
   const toast = useToast();
   const list = useDisplayLocations();
   const save = useSaveDisplayLocation();
+  const del = useDeleteDisplayLocation();
   const [editing, setEditing] = useState<DisplayLocation | "new" | null>(null);
+  const [deleting, setDeleting] = useState<DisplayLocation | null>(null);
   const [showOff, setShowOff] = useState(false);
   const rows = (list.data ?? []).filter((l) => showOff || l.active);
   const offCount = (list.data ?? []).filter((l) => !l.active).length;
@@ -101,6 +104,9 @@ export function DisplayLocationsPage() {
                         {l.active ? <PowerOff className="size-4" aria-hidden /> : <Power className="size-4" aria-hidden />}
                         {l.active ? "Switch off" : "Switch on"}
                       </Button>
+                      <Button variant="ghost" size="sm" className="text-danger" onClick={() => setDeleting(l)}>
+                        <Trash2 className="size-4" aria-hidden /> Delete
+                      </Button>
                     </div>
                   </td>
                 </tr>
@@ -117,6 +123,37 @@ export function DisplayLocationsPage() {
           onClose={() => setEditing(null)}
         />
       )}
+
+      <Dialog
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        dismissible={!del.isPending}
+        title={deleting ? `Permanently delete ${locationLabel(deleting)}?` : ""}
+        description="This permanently deletes this display location and its display stock/history records from the database. Return any stock on display to a godown first if you want it back in godown stock."
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setDeleting(null)} disabled={del.isPending}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={del.isPending}
+              onClick={async () => {
+                if (!deleting) return;
+                try {
+                  await del.mutateAsync(deleting.id);
+                  toast.success(`${locationLabel(deleting)} deleted from database.`);
+                  setDeleting(null);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not delete location.");
+                }
+              }}
+            >
+              Delete from database
+            </Button>
+          </>
+        }
+      />
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { assertOnline, unwrap } from "@/frontend/lib/db-errors";
 import { getSupabase } from "@/frontend/lib/supabase";
 import { inventoryKeys } from "@/frontend/queries/inventory";
 import { fetchNames } from "@/frontend/queries/stock";
-import { likeContains, searchTerm, type StockUnit } from "@/shared/catalog";
+import { likeContains, retentionCutoffIso, searchTerm, type StockUnit } from "@/shared/catalog";
 
 /**
  * Display areas. Pieces on display are out of the godown (not available
@@ -83,6 +83,21 @@ export function useSaveDisplayLocation() {
       else unwrap(await sb.from("display_locations").insert(row).select("id").single());
     },
     onSuccess: () => void qc.invalidateQueries({ queryKey: displayKeys.all }),
+  });
+}
+
+export function useDeleteDisplayLocation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      assertOnline();
+      return unwrap(await getSupabase().rpc("delete_display_location_permanently", { p_id: id }));
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: displayKeys.all });
+      void qc.invalidateQueries({ queryKey: inventoryKeys.all });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
   });
 }
 
@@ -312,7 +327,9 @@ export function useDisplayHistory(f: DisplayHistoryFilters) {
         );
       if (f.kind) q = q.eq("kind", f.kind);
       if (f.locationId) q = q.eq("location_id", f.locationId);
-      if (f.from) q = q.gte("created_at", istMidnight(f.from));
+      const minIso = retentionCutoffIso();
+      const effectiveFrom = f.from ? (istMidnight(f.from) > minIso ? istMidnight(f.from) : minIso) : minIso;
+      q = q.gte("created_at", effectiveFrom);
       if (f.to) q = q.lt("created_at", istMidnight(f.to, 1));
       const term = searchTerm(f.q);
       // "DSP-12" finds a transaction id; anything else is part of a tile code.
@@ -351,5 +368,16 @@ export function useDisplayHistory(f: DisplayHistoryFilters) {
       return { items, next: rows.length === HISTORY_PAGE ? rows[rows.length - 1]!.id : null };
     },
     getNextPageParam: (last) => last.next,
+  });
+}
+
+export function useDeleteDisplayMovement() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: number) => {
+      assertOnline();
+      return unwrap(await getSupabase().rpc("delete_display_movement_permanently", { p_id: id }));
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["display", "history"] }),
   });
 }

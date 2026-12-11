@@ -36,3 +36,11 @@ export function useResetPassword() {
       apiFetch<{ generatedPassword: string | null }>(`/api/staff/${id}/password`, { body: { password } }),
   });
 }
+
+export function useDeleteStaff() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiFetch<{ ok: true }>(`/api/staff/${id}`, { method: "DELETE" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: staffKeys.list }),
+  });
+}

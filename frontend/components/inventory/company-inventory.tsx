@@ -1,25 +1,29 @@
 "use client";
 
-import { showQty } from "@/frontend/components/products/stock-actions";
+import { showQty, StockActionForm } from "@/frontend/components/products/stock-actions";
 import { describeUnitSetup, effectiveBoxSize, sqftForStock } from "@/shared/boxes";
 import { SETUP_LABEL } from "@/shared/units";
-import { AlertTriangle, ArrowLeft, Building2, ChevronDown, Pencil, RefreshCw, Search, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowLeftRight, Building2, ChevronDown, Pencil, Power, PowerOff, RefreshCw, Search, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { SizeExportButton } from "@/frontend/components/excel/export-button";
 import { SizePicker } from "@/frontend/components/inventory/size-picker";
 import { ProductThumb } from "@/frontend/components/products/product-thumb";
 import { Badge } from "@/frontend/components/ui/badge";
 import { Button } from "@/frontend/components/ui/button";
 import { Card } from "@/frontend/components/ui/card";
-import { Input } from "@/frontend/components/ui/input";
+import { Dialog } from "@/frontend/components/ui/dialog";
+import { Field, Input } from "@/frontend/components/ui/input";
 import { Select } from "@/frontend/components/ui/select";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
+import { useToast } from "@/frontend/components/ui/toast";
 import { useDebouncedValue } from "@/frontend/hooks/use-debounced-value";
 import { cn } from "@/frontend/lib/cn";
-import { useProducts, useProductStock, type ProductRow } from "@/frontend/queries/inventory";
+import { useProducts, useProductStock, type GodownStock, type ProductRow } from "@/frontend/queries/inventory";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { productImageUrl } from "@/frontend/queries/product-photos";
+import { useDeleteProduct, useUpdateProduct } from "@/frontend/queries/stock";
 import {
   EMPTY_PRODUCT_FILTERS,
   formatQty,
@@ -189,7 +193,17 @@ function ProductList({ area, filters, setFilters }: { area: Props["area"]; filte
         <Button variant="outline" size="lg" onClick={() => setFilters(EMPTY_PRODUCT_FILTERS, true)} aria-label="Back to companies">
           <ArrowLeft className="size-5" aria-hidden /> Companies
         </Button>
-        <h1 className="min-w-0 text-2xl font-semibold break-words">{filters.companyId ? (company?.name ?? "Company") : "All companies"}</h1>
+        <h1 className="min-w-0 flex-1 text-2xl font-semibold break-words">{filters.companyId ? (company?.name ?? "Company") : "All companies"}</h1>
+        {area === "admin" && (
+          <SizeExportButton
+            variant="outline"
+            sizeIds={filters.sizeIds}
+            sizeLabels={activeSizes.filter((s) => filters.sizeIds.includes(s.id)).map((s) => s.label)}
+            companyId={filters.companyId}
+          >
+            {filters.sizeIds.length > 0 ? "Size Excel" : "Excel by size"}
+          </SizeExportButton>
+        )}
       </header>
 
       <Card className="flex flex-col gap-3 p-4">
@@ -235,8 +249,8 @@ function ProductList({ area, filters, setFilters }: { area: Props["area"]; filte
           </label>
           {area === "admin" ? (
             <Select aria-label="Status" className="h-11" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value as ProductFilters["status"] })}>
-              <option value="active">In use</option>
-              <option value="inactive">No longer sold</option>
+              <option value="active">Active (In use)</option>
+              <option value="inactive">Deactivated (Hidden)</option>
             </Select>
           ) : (
             <span />
@@ -347,8 +361,35 @@ function ProductItem({ product: p, area, showCompany, open, onToggle }: { produc
 
 function ProductDetails({ product: p, area }: { product: ProductRow; area: Props["area"] }) {
   const router = useRouter();
+  const toast = useToast();
   const stock = useProductStock(p.id);
+  const update = useUpdateProduct();
+  const del = useDeleteProduct();
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [deactivateOpen, setDeactivateOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const withStock = stock.data?.filter((s) => s.qty !== 0 || s.damagedQty !== 0) ?? [];
+
+  async function toggleActive(next: boolean) {
+    try {
+      await update.mutateAsync({ id: p.id, patch: { active: next } });
+      setDeactivateOpen(false);
+      toast.success(next ? `${p.tileCode} reactivated.` : `${p.tileCode} deactivated.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update tile status.");
+    }
+  }
+
+  async function runDelete() {
+    try {
+      await del.mutateAsync(p.id);
+      setDeleteOpen(false);
+      toast.success(`${p.tileCode} permanently deleted from database.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete tile.");
+    }
+  }
+
   return (
     <div className="flex flex-col gap-3 border-t border-border bg-surface-muted/40 p-4">
       <h3 className="text-sm font-semibold text-muted">Stock in each godown</h3>
@@ -387,16 +428,203 @@ function ProductDetails({ product: p, area }: { product: ProductRow; area: Props
       </p>
       <div className="flex flex-wrap gap-2">
         {area === "admin" ? (
-          <Button size="lg" variant="outline" onClick={() => router.push(`/admin/products/${p.id}`)}>
-            <Pencil className="size-4" aria-hidden /> Open product
-          </Button>
+          <>
+            <Button size="lg" variant="outline" onClick={() => router.push(`/admin/products/${p.id}`)}>
+              <Pencil className="size-4" aria-hidden /> Open product
+            </Button>
+            <Button size="lg" variant="outline" onClick={() => setMoveOpen(true)}>
+              <ArrowLeftRight className="size-4" aria-hidden /> Move
+            </Button>
+            {p.active ? (
+              <Button size="lg" variant="outline" onClick={() => setDeactivateOpen(true)}>
+                <PowerOff className="size-4" aria-hidden /> Deactivate
+              </Button>
+            ) : (
+              <Button size="lg" variant="outline" loading={update.isPending} onClick={() => void toggleActive(true)}>
+                <Power className="size-4" aria-hidden /> Reactivate
+              </Button>
+            )}
+            <Button size="lg" variant="outline" className="text-danger" onClick={() => setDeleteOpen(true)}>
+              <Trash2 className="size-4" aria-hidden /> Delete permanently
+            </Button>
+          </>
         ) : (
           <Button size="lg" variant="outline" onClick={() => router.push(`/staff/slips/new?product=${p.id}`)}>
             Add to a new slip
           </Button>
         )}
       </div>
+
+      {area === "admin" && (
+        <>
+          <MoveTileDialog open={moveOpen} onClose={() => setMoveOpen(false)} product={p} stock={stock.data ?? []} />
+          <Dialog
+            open={deactivateOpen}
+            onClose={() => setDeactivateOpen(false)}
+            dismissible={!update.isPending}
+            title={`Deactivate ${p.tileCode}?`}
+            description="It will be hidden from staff and new slips. Its stock and history stay intact, and you can reactivate it anytime under 'Deactivated (Hidden)'."
+            footer={
+              <>
+                <Button variant="outline" onClick={() => setDeactivateOpen(false)} disabled={update.isPending}>
+                  Cancel
+                </Button>
+                <Button variant="danger" loading={update.isPending} onClick={() => void toggleActive(false)}>
+                  Deactivate tile
+                </Button>
+              </>
+            }
+          />
+          <Dialog
+            open={deleteOpen}
+            onClose={() => setDeleteOpen(false)}
+            dismissible={!del.isPending}
+            title={`Permanently delete ${p.tileCode}?`}
+            description={
+              p.totalQty + p.displayTotal + p.damagedTotal > 0
+                ? `This permanently deletes ${p.tileCode}, its current stock (${showQty(p.totalQty, p)}), photos, and any slip lines/history pointing to it from the database. If you only want to hide it, click Deactivate instead.`
+                : `This permanently deletes ${p.tileCode}, its photos, and any slip lines/history pointing to it from the database. This cannot be undone.`
+            }
+            footer={
+              <>
+                <Button variant="outline" onClick={() => setDeleteOpen(false)} disabled={del.isPending}>
+                  Cancel
+                </Button>
+                <Button variant="danger" loading={del.isPending} onClick={() => void runDelete()}>
+                  Delete from database
+                </Button>
+              </>
+            }
+          />
+        </>
+      )}
     </div>
+  );
+}
+
+function MoveTileDialog({
+  open,
+  onClose,
+  product: p,
+  stock,
+}: {
+  open: boolean;
+  onClose: () => void;
+  product: ProductRow;
+  stock: GodownStock[];
+}) {
+  const toast = useToast();
+  const update = useUpdateProduct();
+  const companies = (useMasterList("companies").data ?? []).filter((c) => c.status === "active" || c.id === p.companyId);
+  const sizes = (useMasterList("sizes").data ?? []).filter((s) => s.status === "active" || s.id === p.sizeId);
+  const categories = (useMasterList("categories").data ?? []).filter((c) => c.status === "active" || c.id === p.categoryId);
+
+  const [mode, setMode] = useState<"stock" | "details">(p.totalQty > 0 ? "stock" : "details");
+  const [companyId, setCompanyId] = useState(p.companyId);
+  const [sizeId, setSizeId] = useState(p.sizeId);
+  const [categoryId, setCategoryId] = useState(p.categoryId ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  async function saveMoveDetails(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await update.mutateAsync({
+        id: p.id,
+        patch: { company_id: companyId, size_id: sizeId, category_id: categoryId || null },
+      });
+      toast.success(`${p.tileCode} moved.`);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not move tile.");
+    }
+  }
+
+  return (
+    <Dialog open={open} onClose={onClose} title={`Move ${p.tileCode}`} className="max-w-xl">
+      <div className="flex flex-col gap-4">
+        <div role="tablist" aria-label="Move options" className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "stock"}
+            onClick={() => setMode("stock")}
+            className={cn(
+              "h-10 rounded-control border px-3 text-sm font-medium transition-colors",
+              mode === "stock" ? "border-primary bg-primary text-primary-foreground" : "border-border bg-surface hover:bg-surface-muted",
+            )}
+          >
+            Move stock (godowns)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "details"}
+            onClick={() => setMode("details")}
+            className={cn(
+              "h-10 rounded-control border px-3 text-sm font-medium transition-colors",
+              mode === "details" ? "border-primary bg-primary text-primary-foreground" : "border-border bg-surface hover:bg-surface-muted",
+            )}
+          >
+            Move company / size
+          </button>
+        </div>
+
+        {mode === "stock" ? (
+          p.totalQty <= 0 ? (
+            <p className="rounded-control border border-dashed border-border p-4 text-sm text-muted">
+              No stock in any godown to move. Use &ldquo;Move company / size&rdquo; to reassign this tile, or open the product to receive stock.
+            </p>
+          ) : (
+            <StockActionForm key={`${p.id}-move`} product={p} stock={stock} action="transfer" onDone={onClose} />
+          )
+        ) : (
+          <form onSubmit={saveMoveDetails} className="flex flex-col gap-4">
+            <Field id={`mv-comp-${p.id}`} label="Company">
+              <Select id={`mv-comp-${p.id}`} className="h-12 text-base" value={companyId} onChange={(e) => setCompanyId(e.target.value)}>
+                {companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field id={`mv-size-${p.id}`} label="Size">
+              <Select id={`mv-size-${p.id}`} className="h-12 text-base" value={sizeId} onChange={(e) => setSizeId(e.target.value)}>
+                {sizes.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field id={`mv-cat-${p.id}`} label="Category (optional)">
+              <Select id={`mv-cat-${p.id}`} className="h-12 text-base" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+                <option value="">None</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {error && (
+              <p role="alert" className="rounded-control bg-danger-soft px-3 py-2 text-danger">
+                {error}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={onClose} disabled={update.isPending}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={update.isPending}>
+                Save move
+              </Button>
+            </div>
+          </form>
+        )}
+      </div>
+    </Dialog>
   );
 }
 

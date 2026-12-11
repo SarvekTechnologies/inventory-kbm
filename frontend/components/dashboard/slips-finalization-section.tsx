@@ -256,8 +256,7 @@ export function SlipsFinalizationSection() {
                 {[
                   { label: "Today", from: today, to: today },
                   { label: "Yesterday", from: shiftISTDate(today, -1), to: shiftISTDate(today, -1) },
-                  { label: "Last 7 days", from: shiftISTDate(today, -6), to: today },
-                  { label: "All dates", from: "", to: "" },
+                  { label: "Last 5 days", from: shiftISTDate(today, -4), to: today },
                 ].map((preset) => {
                   const active = filters.fromDate === preset.from && filters.toDate === preset.to;
                   return (
@@ -358,6 +357,8 @@ export function SlipsFinalizationSection() {
               <Input
                 type="date"
                 aria-label="From date (IST)"
+                min={shiftISTDate(today, -4)}
+                max={today}
                 className="h-9 text-sm"
                 value={filters.fromDate}
                 onChange={(e) => setFilters((f) => ({ ...f, fromDate: e.target.value }))}
@@ -365,6 +366,8 @@ export function SlipsFinalizationSection() {
               <Input
                 type="date"
                 aria-label="To date (IST)"
+                min={shiftISTDate(today, -4)}
+                max={today}
                 className="h-9 text-sm"
                 value={filters.toDate}
                 onChange={(e) => setFilters((f) => ({ ...f, toDate: e.target.value }))}
