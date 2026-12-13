@@ -2,6 +2,7 @@
 
 import { BookOpenText, Trash2, X } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ProductFinder } from "@/frontend/components/products/product-finder";
 import { shiftISTDate, todayISTDate } from "@/frontend/components/slips/slip-status-badge";
@@ -22,9 +23,15 @@ import { unitWord } from "@/shared/units";
 /** Stock changes from the last 5 days, newest first. */
 export function LedgerPage() {
   const toast = useToast();
+  const searchParams = useSearchParams();
+  const initialKind = searchParams.get("kind") ?? "";
+  const validInitialKind = initialKind && initialKind in MOVEMENT_LABEL ? (initialKind as Movement["kind"]) : "";
   const today = useMemo(() => todayISTDate(), []);
   const minDay = useMemo(() => shiftISTDate(today, -(DATA_RETENTION_DAYS - 1)), [today]);
-  const [filters, setFilters] = useState<LedgerFilters>(EMPTY_LEDGER_FILTERS);
+  const [filters, setFilters] = useState<LedgerFilters>(() => ({
+    ...EMPTY_LEDGER_FILTERS,
+    kind: validInitialKind,
+  }));
   const [productLabel, setProductLabel] = useState("");
   const [picking, setPicking] = useState(false);
   const [deleting, setDeleting] = useState<Movement | null>(null);

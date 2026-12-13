@@ -2,7 +2,14 @@
 
 import { useSyncExternalStore } from "react";
 
-export type DashboardSectionId = "kpis" | "chart" | "waitingSlips" | "slipsActivity" | "lowStock";
+export type DashboardSectionId =
+  | "kpis"
+  | "godownSummary"
+  | "recentActivity"
+  | "lowStock"
+  | "waitingSlips"
+  | "chart"
+  | "slipsActivity";
 
 export interface DashboardSectionMeta {
   id: DashboardSectionId;
@@ -11,11 +18,13 @@ export interface DashboardSectionMeta {
 }
 
 export const DASHBOARD_SECTIONS: readonly DashboardSectionMeta[] = [
-  { id: "kpis", label: "Key Metrics & Totals", description: "Slips waiting, low-stock count, and godown stock in boxes." },
-  { id: "chart", label: "Stock Overview Chart", description: "Visual comparison across companies and stock status." },
+  { id: "kpis", label: "Key Metrics & Totals", description: "Total boxes, companies, products, low-stock count, and slips waiting." },
+  { id: "godownSummary", label: "Godown-wise Stock Summary", description: "Stock totals separated per godown without mixing locations." },
+  { id: "recentActivity", label: "Recent Receipts & Deductions", description: "Latest stock received and loading-slip stock deductions." },
+  { id: "lowStock", label: "Low-Stock Products", description: "Top urgent low-stock items with optional full grouped tree." },
   { id: "waitingSlips", label: "Slips Waiting", description: "Latest submitted loading slips needing admin review." },
-  { id: "slipsActivity", label: "Today's Slips & Finalization History", description: "Daily slips, admin finalizations, godown deductions, and history filters." },
-  { id: "lowStock", label: "Low Stock Alerts", description: "Hierarchical alerts grouped by Size, Company, and Tile." },
+  { id: "chart", label: "Company Stock Chart", description: "Visual comparison across companies (loads when expanded)." },
+  { id: "slipsActivity", label: "Today's Slips & Finalization History", description: "Daily slips and 5-day history (loads only when expanded)." },
 ];
 
 export interface DashboardLayoutPrefs {
@@ -25,12 +34,12 @@ export interface DashboardLayoutPrefs {
 }
 
 export const DEFAULT_LAYOUT: DashboardLayoutPrefs = {
-  order: ["kpis", "chart", "waitingSlips", "slipsActivity", "lowStock"],
+  order: ["kpis", "godownSummary", "recentActivity", "lowStock", "waitingSlips", "chart", "slipsActivity"],
   hidden: [],
-  collapsed: [],
+  collapsed: ["chart", "slipsActivity"],
 };
 
-const STORAGE_KEY = "kbm:admin-dashboard-layout:v3";
+const STORAGE_KEY = "kbm:admin-dashboard-layout:v4";
 const ALL_IDS = new Set<DashboardSectionId>(DEFAULT_LAYOUT.order);
 const listeners = new Set<() => void>();
 let cachedRaw: string | null = null;

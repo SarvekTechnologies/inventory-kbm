@@ -18,11 +18,23 @@ const ID2 = "9a8b7c6d-1d2a-4c5b-9e8f-0a1b2c3d4e5f";
 
 describe("product filters in the URL", () => {
   it("round-trips valid filters", () => {
-    const f = { ...EMPTY_PRODUCT_FILTERS, companyId: ID, q: "abc", sizeIds: [ID, ID2], unit: "box_piece" as const, lowOnly: true };
+    const f = {
+      ...EMPTY_PRODUCT_FILTERS,
+      companyId: ID,
+      godownId: ID2,
+      q: "abc",
+      sizeIds: [ID, ID2],
+      unit: "box_piece" as const,
+      lowOnly: true,
+      maxBoxes: 40,
+      minQty: 5,
+      maxQty: 100,
+      stockState: "in_stock" as const,
+    };
     expect(productFiltersFromParams(productFiltersToParams(f), false)).toEqual(f);
   });
   it("drops invalid ids and units", () => {
-    const f = productFiltersFromParams(new URLSearchParams("company=1;drop&size=x&unit=sqft&low=yes"), false);
+    const f = productFiltersFromParams(new URLSearchParams("company=1;drop&godown=bad&size=x&unit=sqft&low=yes&maxBoxes=-5&stock=invalid"), false);
     expect(f).toEqual(EMPTY_PRODUCT_FILTERS);
   });
   it("reads several sizes, drops bad and repeated ones", () => {

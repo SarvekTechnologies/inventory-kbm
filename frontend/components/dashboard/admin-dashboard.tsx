@@ -6,28 +6,30 @@ import {
   ArrowUp,
   BarChart3,
   Boxes,
+  Building2,
   CheckCircle2,
   ChevronDown,
-  ClipboardList,
   Eye,
   EyeOff,
+  PackageMinus,
   PackagePlus,
   Plus,
   RotateCcw,
   SlidersHorizontal,
+  Warehouse,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
-import { CompanyTable, sumCompanies } from "@/frontend/components/dashboard/company-table";
+import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
+import { CompanyTable } from "@/frontend/components/dashboard/company-table";
 import {
   DASHBOARD_SECTIONS,
   useDashboardLayout,
   type DashboardSectionId,
 } from "@/frontend/components/dashboard/dashboard-layout";
-import { LowStockTree } from "@/frontend/components/dashboard/low-stock-tree";
-import { SlipsFinalizationSection } from "@/frontend/components/dashboard/slips-finalization-section";
-import { StockChart } from "@/frontend/components/dashboard/stock-chart";
+import { UnitTotals } from "@/frontend/components/dashboard/unit-totals";
+import { showQty } from "@/frontend/components/products/stock-actions";
 import { fmtDateTime } from "@/frontend/components/slips/slip-status-badge";
 import { Badge } from "@/frontend/components/ui/badge";
 import { Button } from "@/frontend/components/ui/button";
@@ -35,53 +37,88 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/frontend/components/
 import { Dialog } from "@/frontend/components/ui/dialog";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { cn } from "@/frontend/lib/cn";
-import { useCompanySummary, useDashboardOverview, type WaitingSlipSummary } from "@/frontend/queries/dashboard";
+import {
+  useCompanySummary,
+  useDashboardSummary,
+  type DashboardGodownSummary,
+  type DashboardLowStockPreviewItem,
+  type DashboardRecentDeductionItem,
+  type DashboardRecentReceivedItem,
+  type DashboardSummary,
+  type WaitingSlipSummary,
+} from "@/frontend/queries/dashboard";
 import { useOldSlipCleanup } from "@/frontend/queries/slips";
 import { formatBoxParts } from "@/shared/boxes";
 import { formatNumber } from "@/shared/catalog";
 
 export { CompanyTable };
 
-/** Admin home: modern overview with box-level totals, charts, waiting slips, and enhanced hierarchical low-stock alerts. */
+const LazyStockChart = dynamic(
+  () => import("@/frontend/components/dashboard/stock-chart").then((m) => m.StockChart),
+  { loading: () => <Skeleton className="h-56" />, ssr: false },
+);
+
+const LazyLowStockTree = dynamic(
+  () => import("@/frontend/components/dashboard/low-stock-tree").then((m) => m.LowStockTree),
+  { loading: () => <Skeleton className="h-44" />, ssr: false },
+);
+
+const LazySlipsFinalizationSection = dynamic(
+  () => import("@/frontend/components/dashboard/slips-finalization-section").then((m) => m.SlipsFinalizationSection),
+  { loading: () => <Skeleton className="h-56" />, ssr: false },
+);
+
+/**
+ * Admin home: single-roundtrip aggregated summary on initial load, with heavy
+ * detail panels (company chart, full low-stock tree, today's slips history)
+ * dynamically loaded only when expanded by the user.
+ */
 export function AdminDashboard() {
-  const overview = useDashboardOverview();
-  const summary = useCompanySummary();
+  const summary = useDashboardSummary();
   const { prefs, toggleVisible, toggleCollapsed, moveSection, reset } = useDashboardLayout();
   const [customizing, setCustomizing] = useState(false);
 
-  // Daily housekeeping: slips older than 5 days lose their photo; old closed ones go.
+  // Daily housekeeping runs deferred after initial summary load.
   useOldSlipCleanup(true);
 
-  const o = overview.data;
-  const damageWaiting = o?.pendingDamage ?? 0;
-  const totals = useMemo(() => sumCompanies(summary.data ?? []), [summary.data]);
+  const d = summary.data;
+  const damageWaiting = d?.pendingDamage ?? 0;
 
-  const visibleSections = prefs.order.filter((id) => !prefs.hidden.includes(id));
+  const visibleSections = useMemo(
+    () => prefs.order.filter((id) => !prefs.hidden.includes(id)),
+    [prefs.order, prefs.hidden],
+  );
 
-  // Pair chart & waitingSlips side-by-side when adjacent in the user's layout order.
-  const rows: DashboardSectionId[][] = [];
-  for (let i = 0; i < visibleSections.length; i++) {
-    const cur = visibleSections[i]!;
-    const next = visibleSections[i + 1];
-    if ((cur === "chart" && next === "waitingSlips") || (cur === "waitingSlips" && next === "chart")) {
-      rows.push([cur, next]);
-      i++;
-    } else {
-      rows.push([cur]);
+  // Pair lowStock & waitingSlips side-by-side when adjacent in layout order.
+  const rows = useMemo(() => {
+    const out: DashboardSectionId[][] = [];
+    for (let i = 0; i < visibleSections.length; i++) {
+      const cur = visibleSections[i]!;
+      const next = visibleSections[i + 1];
+      if ((cur === "lowStock" && next === "waitingSlips") || (cur === "waitingSlips" && next === "lowStock")) {
+        out.push([cur, next]);
+        i++;
+      } else {
+        out.push([cur]);
+      }
     }
-  }
+    return out;
+  }, [visibleSections]);
+
+  const handleOpenCustomize = useCallback(() => setCustomizing(true), []);
+  const handleCloseCustomize = useCallback(() => setCustomizing(false), []);
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.25, ease: "easeOut" }}
+      transition={{ duration: 0.2, ease: "easeOut" }}
       className="flex flex-col gap-6"
     >
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/70 pb-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
-          <p className="text-muted">Live warehouse overview, box stock, and pending reviews.</p>
+          <p className="text-muted">Live warehouse totals, godown breakdown, and recent stock movement.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <QuickLink href="/admin/inventory/add" icon={<PackagePlus className="size-4" aria-hidden />}>
@@ -91,22 +128,29 @@ export function AdminDashboard() {
             Create slip
           </QuickLink>
           <Link
-            href="/admin/reports"
+            href="/admin/reports?view=godown"
+            className="inline-flex h-10 items-center gap-2 rounded-control border border-border bg-surface px-3.5 text-sm font-medium text-foreground transition-colors hover:bg-surface-muted"
+          >
+            <Warehouse className="size-4 text-muted" aria-hidden />
+            Godown report
+          </Link>
+          <Link
+            href="/admin/reports?view=low-stock"
             className="inline-flex h-10 items-center gap-2 rounded-control border border-border bg-surface px-3.5 text-sm font-medium text-foreground transition-colors hover:bg-surface-muted"
           >
             <BarChart3 className="size-4 text-muted" aria-hidden />
             Reports
           </Link>
-          <Button variant="ghost" size="sm" className="h-10 gap-2 px-3" onClick={() => setCustomizing(true)}>
+          <Button variant="ghost" size="sm" className="h-10 gap-2 px-3" onClick={handleOpenCustomize}>
             <SlidersHorizontal className="size-4" aria-hidden />
             Customize
           </Button>
         </div>
       </header>
 
-      {overview.isError && (
+      {summary.isError && (
         <p role="alert" className="rounded-control bg-danger-soft px-4 py-3 text-danger">
-          {overview.error.message}
+          {summary.error.message}
         </p>
       )}
 
@@ -133,15 +177,18 @@ export function AdminDashboard() {
       ) : (
         rows.map((row) => {
           if (row.length === 2) {
-            const firstIsChart = row[0] === "chart";
             return (
-              <div
-                key={row.join("-")}
-                className={cn("grid gap-5", firstIsChart ? "lg:grid-cols-[1.45fr_1fr]" : "lg:grid-cols-[1fr_1.45fr]")}
-              >
+              <div key={row.join("-")} className="grid gap-5 lg:grid-cols-[1.35fr_1fr]">
                 {row.map((id) => (
                   <div key={id} className="min-w-0">
-                    {renderSection(id)}
+                    <DashboardSectionSwitch
+                      id={id}
+                      collapsed={prefs.collapsed.includes(id)}
+                      onToggle={toggleCollapsed}
+                      data={d}
+                      pending={summary.isPending}
+                      error={summary.isError ? summary.error.message : null}
+                    />
                   </div>
                 ))}
               </div>
@@ -150,187 +197,598 @@ export function AdminDashboard() {
           const id = row[0]!;
           return (
             <div key={id} className="min-w-0">
-              {renderSection(id)}
+              <DashboardSectionSwitch
+                id={id}
+                collapsed={prefs.collapsed.includes(id)}
+                onToggle={toggleCollapsed}
+                data={d}
+                pending={summary.isPending}
+                error={summary.isError ? summary.error.message : null}
+              />
             </div>
           );
         })
       )}
 
-      <Dialog
+      <CustomizeLayoutDialog
         open={customizing}
-        onClose={() => setCustomizing(false)}
-        title="Customize dashboard"
-        description="Choose which sections appear and reorder them to match your workflow."
-        footer={
-          <>
-            <Button variant="ghost" onClick={reset}>
-              <RotateCcw className="size-4" aria-hidden /> Reset default
-            </Button>
-            <Button onClick={() => setCustomizing(false)}>Done</Button>
-          </>
-        }
-      >
-        <ul className="flex flex-col gap-2">
-          {prefs.order.map((id, idx) => {
-            const meta = DASHBOARD_SECTIONS.find((s) => s.id === id)!;
-            const visible = !prefs.hidden.includes(id);
-            return (
-              <li key={id} className="flex items-center justify-between gap-3 rounded-control border border-border bg-surface-muted/30 p-3">
-                <div className="min-w-0 flex-1">
-                  <p className={cn("font-medium", !visible && "text-muted line-through")}>{meta.label}</p>
-                  <p className="text-xs text-muted">{meta.description}</p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Move ${meta.label} up`}
-                    disabled={idx === 0}
-                    onClick={() => moveSection(id, -1)}
-                  >
-                    <ArrowUp className="size-4" aria-hidden />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Move ${meta.label} down`}
-                    disabled={idx === prefs.order.length - 1}
-                    onClick={() => moveSection(id, 1)}
-                  >
-                    <ArrowDown className="size-4" aria-hidden />
-                  </Button>
-                  <Button
-                    variant={visible ? "outline" : "ghost"}
-                    size="sm"
-                    aria-pressed={visible}
-                    onClick={() => toggleVisible(id)}
-                  >
-                    {visible ? <Eye className="size-4" aria-hidden /> : <EyeOff className="size-4" aria-hidden />}
-                    {visible ? "Shown" : "Hidden"}
-                  </Button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </Dialog>
+        onClose={handleCloseCustomize}
+        order={prefs.order}
+        hidden={prefs.hidden}
+        moveSection={moveSection}
+        toggleVisible={toggleVisible}
+        reset={reset}
+      />
     </motion.div>
   );
+}
 
-  function renderSection(id: DashboardSectionId) {
-    const collapsed = prefs.collapsed.includes(id);
-    if (id === "kpis") {
-      const boxSummary = summary.data ? formatBoxParts(totals.totalBoxes, totals.totalLoosePieces) || "0 boxes" : undefined;
-      const secondaryUnits = summary.data
-        ? [
-            totals.totalBags > 0 ? `${formatNumber(totals.totalBags)} ${totals.totalBags === 1 ? "bag" : "bags"}` : null,
-            totals.totalPieces > 0 ? `${formatNumber(totals.totalPieces)} single pcs` : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")
-        : "";
-      return (
-        <section aria-label="Key metrics" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Stat
-            label="Godown stock"
-            textValue={boxSummary}
-            sublabel={secondaryUnits || (o ? `${formatNumber(o.products)} active tiles` : undefined)}
-            href="/admin/inventory"
-            icon={<Boxes className="size-5 text-primary" aria-hidden />}
-          />
-          <Stat
-            label="Slips waiting review"
-            value={o?.waitingSlips}
-            href="/admin/slips"
-            tone={o?.waitingSlips ? "info" : undefined}
-            sublabel={o?.waitingSlips ? "Ready to review & finalize" : "Queue is clear"}
-            icon={<ClipboardList className="size-5" aria-hidden />}
-          />
-          <Stat
-            label="Tiles low on stock"
-            value={o?.lowStock}
-            href="/admin/inventory?low=1"
-            tone={o?.lowStock ? "warning" : undefined}
-            sublabel={o?.lowStock ? "Grouped by size below" : "All stock healthy"}
-            icon={<AlertTriangle className="size-5" aria-hidden />}
-          />
-          <Stat
-            label="Slips finalized today"
-            value={o?.finalizedToday}
-            sublabel={o ? `${formatNumber(o.products)} tiles in use` : undefined}
-            icon={<CheckCircle2 className="size-5 text-success" aria-hidden />}
-          />
-        </section>
-      );
-    }
+const DashboardSectionSwitch = memo(function DashboardSectionSwitch({
+  id,
+  collapsed,
+  onToggle,
+  data,
+  pending,
+  error,
+}: {
+  id: DashboardSectionId;
+  collapsed: boolean;
+  onToggle: (id: DashboardSectionId) => void;
+  data: DashboardSummary | undefined;
+  pending: boolean;
+  error: string | null;
+}) {
+  const handleToggle = useCallback(() => onToggle(id), [onToggle, id]);
 
-    if (id === "chart") {
-      return (
-        <DashboardCard
-          title="Stock overview"
-          subtitle="Company stock in full boxes, bags, single pieces, and status split"
-          collapsed={collapsed}
-          onToggle={() => toggleCollapsed("chart")}
-        >
-          <StockChart rows={summary.data} pending={summary.isPending} error={summary.isError ? summary.error.message : null} />
-        </DashboardCard>
-      );
-    }
+  if (id === "kpis") {
+    return <KpiSection data={data} />;
+  }
 
-    if (id === "waitingSlips") {
-      return (
-        <DashboardCard
-          title="Slips waiting"
-          badge={o?.waitingSlips ? <Badge tone="info">{o.waitingSlips}</Badge> : undefined}
-          action={
-            <Link href="/admin/slips" className="text-sm font-medium text-primary hover:underline">
-              See all
-            </Link>
-          }
-          collapsed={collapsed}
-          onToggle={() => toggleCollapsed("waitingSlips")}
-        >
-          <WaitingSlipsList items={o?.recentWaitingSlips} pending={overview.isPending} error={overview.isError ? overview.error.message : null} />
-        </DashboardCard>
-      );
-    }
-
-    if (id === "slipsActivity") {
-      return (
-        <DashboardCard
-          title="Today's slips & finalization summary"
-          subtitle="Today's loading slips, admin finalization tracking, godown deductions, and 5-day history (IST)"
-          action={
-            <Link href="/admin/slips" className="text-sm font-medium text-primary hover:underline">
-              Manage slips
-            </Link>
-          }
-          collapsed={collapsed}
-          onToggle={() => toggleCollapsed("slipsActivity")}
-        >
-          <SlipsFinalizationSection />
-        </DashboardCard>
-      );
-    }
-
+  if (id === "godownSummary") {
     return (
       <DashboardCard
-        title="Low stock alerts"
-        subtitle="Organized by Size → Company → Tile with stock vs alert level"
-        badge={o?.lowStock ? <Badge tone="warning">{o.lowStock}</Badge> : undefined}
+        title="Godown-wise stock summary"
+        subtitle="Available stock separated by warehouse location"
         action={
-          <Link href="/admin/inventory?low=1" className="text-sm font-medium text-primary hover:underline">
-            See all in Inventory
+          <Link href="/admin/reports?view=godown" className="text-sm font-medium text-primary hover:underline">
+            Detailed report
           </Link>
         }
         collapsed={collapsed}
-        onToggle={() => toggleCollapsed("lowStock")}
+        onToggle={handleToggle}
       >
-        <LowStockTree />
+        <GodownSummaryGrid items={data?.godownSummary} pending={pending} error={error} />
       </DashboardCard>
     );
   }
-}
+
+  if (id === "recentActivity") {
+    return (
+      <DashboardCard
+        title="Recent stock received & deductions"
+        subtitle="Latest inbound receipts and loading-slip stock deductions"
+        action={
+          <Link href="/admin/ledger" className="text-sm font-medium text-primary hover:underline">
+            Full stock history
+          </Link>
+        }
+        collapsed={collapsed}
+        onToggle={handleToggle}
+      >
+        <RecentActivityGrid
+          received={data?.recentReceived}
+          deductions={data?.recentDeductions}
+          pending={pending}
+          error={error}
+        />
+      </DashboardCard>
+    );
+  }
+
+  if (id === "lowStock") {
+    return (
+      <DashboardCard
+        title="Low-stock products"
+        subtitle="Products at or below their alert level"
+        badge={data?.lowStock ? <Badge tone="warning">{data.lowStock}</Badge> : undefined}
+        action={
+          <Link href="/admin/reports?view=low-stock" className="text-sm font-medium text-primary hover:underline">
+            Low-stock report
+          </Link>
+        }
+        collapsed={collapsed}
+        onToggle={handleToggle}
+      >
+        <LowStockPreviewCard items={data?.topLowStock} totalCount={data?.lowStock ?? 0} pending={pending} error={error} />
+      </DashboardCard>
+    );
+  }
+
+  if (id === "waitingSlips") {
+    return (
+      <DashboardCard
+        title="Slips waiting"
+        badge={data?.waitingSlips ? <Badge tone="info">{data.waitingSlips}</Badge> : undefined}
+        action={
+          <Link href="/admin/slips" className="text-sm font-medium text-primary hover:underline">
+            See all
+          </Link>
+        }
+        collapsed={collapsed}
+        onToggle={handleToggle}
+      >
+        <WaitingSlipsList items={data?.recentWaitingSlips} pending={pending} error={error} />
+      </DashboardCard>
+    );
+  }
+
+  if (id === "chart") {
+    return (
+      <DashboardCard
+        title="Stock overview by company"
+        subtitle={collapsed ? "Expand to load company chart and breakdown" : "Company stock in boxes, bags, pieces, and status split"}
+        collapsed={collapsed}
+        onToggle={handleToggle}
+      >
+        {!collapsed && <CompanyChartPanel />}
+      </DashboardCard>
+    );
+  }
+
+  return (
+    <DashboardCard
+      title="Today's slips & finalization summary"
+      subtitle={collapsed ? "Expand to load today's slip breakdown and finalization history" : "Today's loading slips, admin finalization tracking, and 5-day history (IST)"}
+      action={
+        <Link href="/admin/slips" className="text-sm font-medium text-primary hover:underline">
+          Manage slips
+        </Link>
+      }
+      collapsed={collapsed}
+      onToggle={handleToggle}
+    >
+      {!collapsed && <LazySlipsFinalizationSection />}
+    </DashboardCard>
+  );
+});
+
+const KpiSection = memo(function KpiSection({ data }: { data: DashboardSummary | undefined }) {
+  const t = data?.inventoryTotals;
+  const boxSummary = t ? formatBoxParts(t.totalBoxes, t.totalLoosePieces) || "0 boxes" : undefined;
+  const secondaryUnits = useMemo(() => {
+    if (!t) return undefined;
+    const parts = [
+      t.totalBags > 0 ? `${formatNumber(t.totalBags)} ${t.totalBags === 1 ? "bag" : "bags"}` : null,
+      t.totalPieces > 0 ? `${formatNumber(t.totalPieces)} single pcs` : null,
+      t.physicalSqft > 0 ? `${formatNumber(t.physicalSqft)} sq ft total` : null,
+    ].filter(Boolean);
+    return parts.join(" · ") || "Across all godowns";
+  }, [t]);
+
+  return (
+    <section aria-label="Key metrics" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <Stat
+        label="Total godown boxes"
+        textValue={boxSummary}
+        sublabel={secondaryUnits}
+        href="/admin/reports?view=godown"
+        icon={<Boxes className="size-5 text-primary" aria-hidden />}
+      />
+      <Stat
+        label="Companies & products"
+        textValue={data ? `${formatNumber(data.products)} tiles` : undefined}
+        sublabel={
+          data
+            ? `${formatNumber(data.totalCompanies)} ${data.totalCompanies === 1 ? "company" : "companies"} · ${formatNumber(data.totalGodowns)} ${data.totalGodowns === 1 ? "godown" : "godowns"}`
+            : undefined
+        }
+        href="/admin/inventory"
+        icon={<Building2 className="size-5 text-primary" aria-hidden />}
+      />
+      <Stat
+        label="Low-stock products"
+        value={data?.lowStock}
+        href="/admin/reports?view=low-stock"
+        tone={data?.lowStock ? "warning" : undefined}
+        sublabel={data?.lowStock ? "Click to open low-stock report" : "All stock healthy"}
+        icon={<AlertTriangle className="size-5" aria-hidden />}
+      />
+      <Stat
+        label="Slips waiting review"
+        value={data?.waitingSlips}
+        href="/admin/slips"
+        tone={data?.waitingSlips ? "info" : undefined}
+        sublabel={
+          data
+            ? `${formatNumber(data.finalizedToday)} finalized today`
+            : undefined
+        }
+        icon={<CheckCircle2 className="size-5 text-success" aria-hidden />}
+      />
+    </section>
+  );
+});
+
+const GodownSummaryGrid = memo(function GodownSummaryGrid({
+  items,
+  pending,
+  error,
+}: {
+  items: DashboardGodownSummary[] | undefined;
+  pending: boolean;
+  error: string | null;
+}) {
+  if (pending) {
+    return (
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: 3 }, (_, i) => (
+          <Skeleton key={i} className="h-24" />
+        ))}
+      </div>
+    );
+  }
+  if (error) return <p className="text-danger">{error}</p>;
+  if (!items || items.length === 0) return <p className="text-muted">No active godowns yet.</p>;
+
+  return (
+    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Godown stock summary">
+      {items.map((g) => (
+        <li key={g.godownId}>
+          <Link
+            href={`/admin/reports?view=godown&godown=${g.godownId}`}
+            className="group flex h-full flex-col justify-between gap-2 rounded-control border border-border bg-surface-muted/20 p-3.5 transition-colors hover:border-primary hover:bg-info-soft/20 focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex min-w-0 items-center gap-2 font-semibold text-foreground group-hover:text-primary">
+                <Warehouse className="size-4 shrink-0 text-primary" aria-hidden />
+                <span className="truncate">{g.godownName}</span>
+              </span>
+              <span className="shrink-0 text-xs text-muted tabular-nums">
+                {formatNumber(g.productsCount)} {g.productsCount === 1 ? "tile" : "tiles"}
+              </span>
+            </div>
+            <div className="text-base font-semibold text-foreground tabular-nums">
+              <UnitTotals
+                inline
+                boxes={g.totalBoxes}
+                loosePieces={g.totalLoosePieces}
+                pieceOnly={g.totalPieces}
+                bags={g.totalBags}
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted tabular-nums">
+              <span>{g.totalSqft > 0 ? `${formatNumber(g.totalSqft)} sq ft` : "Click for godown details"}</span>
+              {g.damagedBoxes + g.damagedLoosePieces + g.damagedPieces + g.damagedBags > 0 && (
+                <span className="font-medium text-danger">
+                  Damaged:{" "}
+                  <UnitTotals
+                    inline
+                    boxes={g.damagedBoxes}
+                    loosePieces={g.damagedLoosePieces}
+                    pieceOnly={g.damagedPieces}
+                    bags={g.damagedBags}
+                  />
+                </span>
+              )}
+            </div>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+});
+
+const RecentActivityGrid = memo(function RecentActivityGrid({
+  received,
+  deductions,
+  pending,
+  error,
+}: {
+  received: DashboardRecentReceivedItem[] | undefined;
+  deductions: DashboardRecentDeductionItem[] | undefined;
+  pending: boolean;
+  error: string | null;
+}) {
+  if (pending) {
+    return (
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Skeleton className="h-44" />
+        <Skeleton className="h-44" />
+      </div>
+    );
+  }
+  if (error) return <p className="text-danger">{error}</p>;
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <div className="rounded-control border border-border bg-surface-muted/15 p-3.5">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <PackagePlus className="size-4 text-success" aria-hidden />
+            Recent stock received
+          </h3>
+          <Link href="/admin/ledger?kind=receipt" className="text-xs font-medium text-primary hover:underline">
+            View receipts
+          </Link>
+        </div>
+        {!received || received.length === 0 ? (
+          <p className="py-4 text-sm text-muted">No stock receipts recorded yet.</p>
+        ) : (
+          <ul className="divide-y divide-border/70">
+            {received.map((r) => (
+              <li key={r.id} className="flex items-start justify-between gap-3 py-2 text-sm">
+                <div className="min-w-0 flex-1">
+                  <Link href={`/admin/products/${r.productId}`} className="font-medium text-foreground hover:text-primary hover:underline">
+                    {r.tileCode}
+                  </Link>
+                  <p className="truncate text-xs text-muted">
+                    {r.companyName} · {r.sizeLabel} · {r.godownName}
+                  </p>
+                  <p className="text-xs text-muted tabular-nums">
+                    {fmtDateTime(r.createdAt)}
+                    {r.createdByName ? ` · ${r.createdByName}` : ""}
+                  </p>
+                </div>
+                <span className="shrink-0 font-semibold text-success tabular-nums">
+                  +{showQty(r.qtyChange, { unit: r.unit, piecesPerBox: r.piecesPerBox })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="rounded-control border border-border bg-surface-muted/15 p-3.5">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <PackageMinus className="size-4 text-danger" aria-hidden />
+            Recent stock deductions
+          </h3>
+          <Link href="/admin/ledger?kind=slip_finalize" className="text-xs font-medium text-primary hover:underline">
+            View deductions
+          </Link>
+        </div>
+        {!deductions || deductions.length === 0 ? (
+          <p className="py-4 text-sm text-muted">No finalized slip deductions yet.</p>
+        ) : (
+          <ul className="divide-y divide-border/70">
+            {deductions.map((d) => (
+              <li key={d.id} className="flex items-start justify-between gap-3 py-2 text-sm">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Link href={`/admin/products/${d.productId}`} className="font-medium text-foreground hover:text-primary hover:underline">
+                      {d.tileCode}
+                    </Link>
+                    {d.slipId && d.slipNo && (
+                      <Link href={`/admin/slips/${d.slipId}`} className="text-xs font-medium text-primary hover:underline">
+                        ({d.slipNo})
+                      </Link>
+                    )}
+                  </div>
+                  <p className="truncate text-xs text-muted">
+                    {d.companyName} · {d.sizeLabel} · {d.godownName}
+                    {d.customerName ? ` · ${d.customerName}` : ""}
+                  </p>
+                  <p className="text-xs text-muted tabular-nums">
+                    {fmtDateTime(d.createdAt)}
+                    {d.createdByName ? ` · ${d.createdByName}` : ""}
+                  </p>
+                </div>
+                <span className="shrink-0 font-semibold text-danger tabular-nums">
+                  −{showQty(d.qtyDeducted, { unit: d.unit, piecesPerBox: d.piecesPerBox })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+});
+
+const LowStockPreviewCard = memo(function LowStockPreviewCard({
+  items,
+  totalCount,
+  pending,
+  error,
+}: {
+  items: DashboardLowStockPreviewItem[] | undefined;
+  totalCount: number;
+  pending: boolean;
+  error: string | null;
+}) {
+  const [showFullTree, setShowFullTree] = useState(false);
+
+  if (pending) return <Skeleton className="h-36" />;
+  if (error) return <p className="text-danger">{error}</p>;
+  if (!items || items.length === 0) {
+    return <p className="py-4 text-muted">All active tiles are above their alert levels.</p>;
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {!showFullTree ? (
+        <>
+          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2" aria-label="Urgent low-stock products">
+            {items.map((item) => {
+              const out = item.totalQty <= 0;
+              return (
+                <li key={item.productId}>
+                  <Link
+                    href={`/admin/products/${item.productId}`}
+                    className={cn(
+                      "flex items-center justify-between gap-2 rounded-control border p-2.5 text-sm transition-colors hover:border-primary hover:bg-info-soft/20",
+                      out ? "border-danger/40 bg-danger-soft/20" : "border-border bg-surface",
+                    )}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-foreground">{item.tileCode}</p>
+                      <p className="truncate text-xs text-muted">
+                        {item.companyName} · {item.sizeLabel}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right tabular-nums">
+                      <span className={cn("block text-sm font-semibold", out ? "text-danger" : "text-warning")}>
+                        {showQty(item.totalQty, item)}
+                      </span>
+                      <span className="block text-xs text-muted">
+                        alert ≤ {showQty(item.lowStockThreshold, item)}
+                      </span>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-muted">
+            <span>
+              Showing {items.length} of {formatNumber(totalCount)} low-stock alerts
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setShowFullTree(true)}>
+                Expand grouped tree
+              </Button>
+              <Link
+                href="/admin/reports?view=low-stock"
+                className="font-medium text-primary hover:underline"
+              >
+                Open custom box threshold report →
+              </Link>
+            </div>
+          </div>
+        </>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <div className="flex justify-end">
+            <Button variant="ghost" size="sm" onClick={() => setShowFullTree(false)}>
+              Back to compact preview
+            </Button>
+          </div>
+          <LazyLowStockTree />
+        </div>
+      )}
+    </div>
+  );
+});
+
+const CompanyChartPanel = memo(function CompanyChartPanel() {
+  const summary = useCompanySummary(true);
+  return <LazyStockChart rows={summary.data} pending={summary.isPending} error={summary.isError ? summary.error.message : null} />;
+});
+
+const WaitingSlipsList = memo(function WaitingSlipsList({
+  items,
+  pending,
+  error,
+}: {
+  items: WaitingSlipSummary[] | undefined;
+  pending: boolean;
+  error: string | null;
+}) {
+  if (pending) return <Skeleton className="h-28" />;
+  if (error) return <p className="text-danger">{error}</p>;
+  if (!items || items.length === 0) return <p className="py-4 text-muted">Nothing waiting.</p>;
+  return (
+    <ul className="divide-y divide-border">
+      {items.map((s) => (
+        <li key={s.id}>
+          <Link href={`/admin/slips/${s.id}`} className="flex items-center justify-between gap-3 py-2.5 transition-colors hover:text-primary">
+            <span>
+              <span className="font-semibold">{s.slipNo}</span>
+              <span className="block text-sm text-muted">
+                {fmtDateTime(s.createdAt)}
+                {s.createdByName ? ` · ${s.createdByName}` : ""}
+              </span>
+            </span>
+            <span className="text-sm text-muted">
+              {s.lineCount ? `${s.lineCount} lines` : s.hasAttachment ? "Uploaded photo — to review" : "No tiles yet"}
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+});
+
+const CustomizeLayoutDialog = memo(function CustomizeLayoutDialog({
+  open,
+  onClose,
+  order,
+  hidden,
+  moveSection,
+  toggleVisible,
+  reset,
+}: {
+  open: boolean;
+  onClose: () => void;
+  order: DashboardSectionId[];
+  hidden: DashboardSectionId[];
+  moveSection: (id: DashboardSectionId, delta: -1 | 1) => void;
+  toggleVisible: (id: DashboardSectionId) => void;
+  reset: () => void;
+}) {
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Customize dashboard"
+      description="Choose which sections appear and reorder them to match your workflow."
+      footer={
+        <>
+          <Button variant="ghost" onClick={reset}>
+            <RotateCcw className="size-4" aria-hidden /> Reset default
+          </Button>
+          <Button onClick={onClose}>Done</Button>
+        </>
+      }
+    >
+      <ul className="flex flex-col gap-2">
+        {order.map((id, idx) => {
+          const meta = DASHBOARD_SECTIONS.find((s) => s.id === id);
+          if (!meta) return null;
+          const visible = !hidden.includes(id);
+          return (
+            <li key={id} className="flex items-center justify-between gap-3 rounded-control border border-border bg-surface-muted/30 p-3">
+              <div className="min-w-0 flex-1">
+                <p className={cn("font-medium", !visible && "text-muted line-through")}>{meta.label}</p>
+                <p className="text-xs text-muted">{meta.description}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Move ${meta.label} up`}
+                  disabled={idx === 0}
+                  onClick={() => moveSection(id, -1)}
+                >
+                  <ArrowUp className="size-4" aria-hidden />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Move ${meta.label} down`}
+                  disabled={idx === order.length - 1}
+                  onClick={() => moveSection(id, 1)}
+                >
+                  <ArrowDown className="size-4" aria-hidden />
+                </Button>
+                <Button
+                  variant={visible ? "outline" : "ghost"}
+                  size="sm"
+                  aria-pressed={visible}
+                  onClick={() => toggleVisible(id)}
+                >
+                  {visible ? <Eye className="size-4" aria-hidden /> : <EyeOff className="size-4" aria-hidden />}
+                  {visible ? "Shown" : "Hidden"}
+                </Button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Dialog>
+  );
+});
 
 function DashboardCard({
   title,
@@ -465,37 +923,5 @@ function Stat({
     </Link>
   ) : (
     body
-  );
-}
-
-function WaitingSlipsList({
-  items,
-  pending,
-  error,
-}: {
-  items: WaitingSlipSummary[] | undefined;
-  pending: boolean;
-  error: string | null;
-}) {
-  if (pending) return <Skeleton className="h-28" />;
-  if (error) return <p className="text-danger">{error}</p>;
-  if (!items || items.length === 0) return <p className="py-4 text-muted">Nothing waiting. 🎉</p>;
-  return (
-    <ul className="divide-y divide-border">
-      {items.map((s) => (
-        <li key={s.id}>
-          <Link href={`/admin/slips/${s.id}`} className="flex items-center justify-between gap-3 py-2.5 transition-colors hover:text-primary">
-            <span>
-              <span className="font-semibold">{s.slipNo}</span>
-              <span className="block text-sm text-muted">
-                {fmtDateTime(s.createdAt)}
-                {s.createdByName ? ` · ${s.createdByName}` : ""}
-              </span>
-            </span>
-            <span className="text-sm text-muted">{s.lineCount ? `${s.lineCount} lines` : s.hasAttachment ? "Uploaded photo — to review" : "No tiles yet"}</span>
-          </Link>
-        </li>
-      ))}
-    </ul>
   );
 }

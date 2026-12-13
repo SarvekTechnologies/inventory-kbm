@@ -1097,6 +1097,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      admin_dashboard_summary: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       approve_damage_report: {
         Args: { p_id: number; p_note?: string; p_version: number }
         Returns: Json
@@ -1253,6 +1257,68 @@ export type Database = {
         Args: { p_days?: number; p_slip_ids: string[] }
         Returns: Json
       }
+      godown_inventory_report: {
+        Args: {
+          p_company_id?: string
+          p_godown_id?: string
+          p_include_zero?: boolean
+          p_limit?: number
+          p_low_only?: boolean
+          p_max_boxes?: number
+          p_max_qty?: number
+          p_min_qty?: number
+          p_offset?: number
+          p_q?: string
+          p_size_ids?: string[]
+          p_sort?: string
+          p_unit?: string
+        }
+        Returns: {
+          available_qty: number
+          bags: number | null
+          boxes: number | null
+          category_name: string | null
+          company_id: string
+          company_name: string
+          damaged_qty: number
+          display_qty: number
+          godown_id: string | null
+          godown_name: string
+          is_low_stock: boolean
+          loose_pieces: number | null
+          low_stock_threshold: number
+          pieces_per_box: number | null
+          product_damaged_total: number
+          product_display_total: number
+          product_id: string
+          product_total_qty: number
+          qty: number
+          size_id: string
+          size_label: string
+          sqft: number
+          sqft_per_box: number | null
+          sqft_per_piece: number | null
+          stock_unit: Database["public"]["Enums"]["stock_unit"]
+          tile_code: string
+          total_count: number
+          total_pieces: number | null
+        }[]
+      }
+      godown_stock_summary: {
+        Args: {
+          p_company_id?: string
+          p_godown_id?: string
+          p_include_zero?: boolean
+          p_low_only?: boolean
+          p_max_boxes?: number
+          p_max_qty?: number
+          p_min_qty?: number
+          p_q?: string
+          p_size_ids?: string[]
+          p_unit?: string
+        }
+        Returns: Json
+      }
       import_products: {
         Args: {
           p_create_missing?: boolean
@@ -1278,11 +1344,79 @@ export type Database = {
           total_qty: number
         }[]
       }
+      low_stock_report: {
+        Args: {
+          p_company_id?: string
+          p_godown_id?: string
+          p_include_non_box?: boolean
+          p_include_zero?: boolean
+          p_limit?: number
+          p_max_boxes?: number
+          p_offset?: number
+          p_q?: string
+          p_scope?: string
+          p_size_ids?: string[]
+          p_threshold_mode?: string
+        }
+        Returns: {
+          available_bags: number | null
+          available_boxes: number | null
+          available_loose_pieces: number | null
+          available_pieces: number | null
+          available_qty: number
+          company_id: string
+          company_name: string
+          effective_threshold_boxes: number | null
+          godown_breakdown: string
+          godown_id: string | null
+          godown_name: string
+          low_stock_threshold: number
+          pieces_per_box: number | null
+          product_id: string
+          size_id: string
+          size_label: string
+          stock_unit: Database["public"]["Enums"]["stock_unit"]
+          tile_code: string
+          total_count: number
+        }[]
+      }
       master_delete_impact: {
         Args: { p_id: string; p_type: string }
         Returns: Json
       }
       normalize_text: { Args: { t: string }; Returns: string }
+      product_stock_activity_summary: {
+        Args: { p_product_id: string }
+        Returns: Json
+      }
+      product_stock_movements: {
+        Args: {
+          p_before_id?: number
+          p_filter?: string
+          p_godown_id?: string
+          p_limit?: number
+          p_product_id: string
+        }
+        Returns: {
+          created_at: string
+          created_by_name: string | null
+          customer_name: string | null
+          godown_id: string
+          godown_name: string
+          id: number
+          kind: Database["public"]["Enums"]["movement_kind"]
+          note: string | null
+          qty_after: number
+          qty_change: number
+          slip_finalized_at: string | null
+          slip_finalized_by_name: string | null
+          slip_id: string | null
+          slip_no: string | null
+          slip_status: Database["public"]["Enums"]["slip_status"] | null
+          unit: Database["public"]["Enums"]["stock_unit"]
+          vehicle_no: string | null
+        }[]
+      }
       receive_stock: {
         Args: {
           p_godown_id: string
@@ -1324,6 +1458,48 @@ export type Database = {
       reverse_slip: {
         Args: { p_reason: string; p_slip_id: string; p_version: number }
         Returns: Json
+      }
+      search_inventory_page: {
+        Args: {
+          p_company_id?: string
+          p_godown_id?: string
+          p_limit?: number
+          p_low_only?: boolean
+          p_max_boxes?: number
+          p_max_qty?: number
+          p_min_qty?: number
+          p_offset?: number
+          p_q?: string
+          p_size_ids?: string[]
+          p_status?: string
+          p_stock_state?: string
+          p_unit?: string
+        }
+        Returns: {
+          active: boolean
+          category_id: string | null
+          category_name: string | null
+          company_id: string
+          company_name: string
+          damaged_total: number
+          display_total: number
+          godown_damaged_qty: number | null
+          godown_qty: number | null
+          id: string
+          image_path: string | null
+          is_low_stock: boolean
+          low_stock_threshold: number
+          pieces_per_box: number | null
+          size_id: string
+          size_label: string
+          sqft_per_box: number | null
+          sqft_per_piece: number | null
+          stock_unit: Database["public"]["Enums"]["stock_unit"]
+          tile_code: string
+          tile_code_norm: string
+          total_count: number
+          total_qty: number
+        }[]
       }
       set_display_qty: {
         Args: {

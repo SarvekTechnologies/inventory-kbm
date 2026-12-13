@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowLeft, MonitorUp, Power, PowerOff, Trash2 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -15,15 +16,19 @@ import { Field, Input } from "@/frontend/components/ui/input";
 import { Select } from "@/frontend/components/ui/select";
 import { Skeleton } from "@/frontend/components/ui/skeleton";
 import { useToast } from "@/frontend/components/ui/toast";
-import { cn } from "@/frontend/lib/cn";
 import { locationLabel, useProductDisplay } from "@/frontend/queries/display";
 import { useProduct, useProductStock, type ProductRow } from "@/frontend/queries/inventory";
 import { useMasterList } from "@/frontend/queries/master-data";
-import { MOVEMENT_LABEL, useDeleteProduct, useProductMovements, useUpdateProduct } from "@/frontend/queries/stock";
+import { useDeleteProduct, useUpdateProduct } from "@/frontend/queries/stock";
 import { describeUnitSetup, effectiveBoxSize, sqftForStock } from "@/shared/boxes";
 import { formatNumber, formatQty } from "@/shared/catalog";
 import { parseQuantity } from "@/shared/inventory-upload";
 import { quantityLabel } from "@/shared/units";
+
+const LazyProductActivityPanel = dynamic(
+  () => import("@/frontend/components/products/product-activity-panel").then((m) => m.ProductActivityPanel),
+  { loading: () => <Skeleton className="h-52" />, ssr: false },
+);
 
 /** Admin: one product — details, photo, stock per godown, stock actions, history. */
 export function ProductPage({ id }: { id: string }) {
@@ -151,7 +156,7 @@ function ProductView({ product: p }: { product: ProductRow }) {
         </div>
       </div>
 
-      <History productId={p.id} />
+      <LazyProductActivityPanel product={p} />
       <DangerZone product={p} />
     </div>
   );
@@ -257,55 +262,6 @@ function DetailsCard({ product: p }: { product: ProductRow }) {
             Save details
           </Button>
         </form>
-      </CardContent>
-    </Card>
-  );
-}
-
-function History({ productId }: { productId: string }) {
-  const [limit, setLimit] = useState(10);
-  const moves = useProductMovements(productId, limit);
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Recent stock changes (last 5 days)</CardTitle>
-      </CardHeader>
-      <CardContent>
-        {moves.isPending ? (
-          <Skeleton className="h-24" />
-        ) : moves.isError ? (
-          <p className="text-danger">{moves.error.message}</p>
-        ) : moves.data.length === 0 ? (
-          <p className="text-muted">No stock changes yet.</p>
-        ) : (
-          <>
-            <ul className="divide-y divide-border">
-              {moves.data.map((m) => (
-                <li key={m.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2.5">
-                  <div className="min-w-0">
-                    <p className="font-medium">
-                      {MOVEMENT_LABEL[m.kind]} · {m.godownName}
-                    </p>
-                    <p className="text-sm text-muted">
-                      {new Date(m.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
-                      {m.byName ? ` · ${m.byName}` : ""}
-                      {m.note ? ` · ${m.note}` : ""}
-                    </p>
-                  </div>
-                  <span className={cn("font-semibold tabular-nums", m.qtyChange < 0 ? "text-danger" : "text-success")}>
-                    {m.qtyChange > 0 ? "+" : ""}
-                    {formatNumber(m.qtyChange)} → {formatNumber(m.qtyAfter)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            {moves.data.length === limit && (
-              <Button variant="ghost" className="mt-2" onClick={() => setLimit(limit + 20)}>
-                Show more
-              </Button>
-            )}
-          </>
-        )}
       </CardContent>
     </Card>
   );

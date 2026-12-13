@@ -432,23 +432,27 @@ export function useOldSlipCleanup(enabled: boolean) {
   useEffect(() => {
     if (!enabled || typeof window === "undefined") return;
     if (window.sessionStorage.getItem(CLEANUP_FLAG)) return;
-    window.sessionStorage.setItem(CLEANUP_FLAG, "1");
-    apiFetch<{
-      ran: boolean;
-      deletedSlips: number;
-      keptSlipsFilesRemoved: number;
-      auditDeleted?: number;
-      extraDeleted?: number;
-    }>("/api/slips/cleanup", { method: "POST", body: {} })
-      .then((r) => {
-        if (r.deletedSlips || r.keptSlipsFilesRemoved) void qc.invalidateQueries({ queryKey: slipKeys.all });
-        if (r.auditDeleted) void qc.invalidateQueries({ queryKey: ["audit"] });
-        if (r.extraDeleted) {
-          void qc.invalidateQueries({ queryKey: ["display"] });
-          void qc.invalidateQueries({ queryKey: ["damage"] });
-        }
-      })
-      .catch(() => window.sessionStorage.removeItem(CLEANUP_FLAG));
+    const timer = window.setTimeout(() => {
+      if (window.sessionStorage.getItem(CLEANUP_FLAG)) return;
+      window.sessionStorage.setItem(CLEANUP_FLAG, "1");
+      apiFetch<{
+        ran: boolean;
+        deletedSlips: number;
+        keptSlipsFilesRemoved: number;
+        auditDeleted?: number;
+        extraDeleted?: number;
+      }>("/api/slips/cleanup", { method: "POST", body: {} })
+        .then((r) => {
+          if (r.deletedSlips || r.keptSlipsFilesRemoved) void qc.invalidateQueries({ queryKey: slipKeys.all });
+          if (r.auditDeleted) void qc.invalidateQueries({ queryKey: ["audit"] });
+          if (r.extraDeleted) {
+            void qc.invalidateQueries({ queryKey: ["display"] });
+            void qc.invalidateQueries({ queryKey: ["damage"] });
+          }
+        })
+        .catch(() => window.sessionStorage.removeItem(CLEANUP_FLAG));
+    }, 1500);
+    return () => window.clearTimeout(timer);
   }, [enabled, qc]);
 }
 

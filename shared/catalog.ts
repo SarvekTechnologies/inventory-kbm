@@ -33,8 +33,18 @@ export interface ProductFilters {
    * time in this order, so sizes never mix.
    */
   sizeIds: string[];
+  /** Empty = all godowns. When set, shows & filters stock in that godown only. */
+  godownId: string;
   unit: UnitFilter;
   lowOnly: boolean;
+  /** Optional upper limit in boxes (Box-only & Box+Piece products). */
+  maxBoxes: number | null;
+  /** Optional minimum available quantity (in stock unit). */
+  minQty: number | null;
+  /** Optional maximum available quantity (in stock unit). */
+  maxQty: number | null;
+  /** Quick availability filter. */
+  stockState: "" | "in_stock" | "out_of_stock";
   /** Admins can browse products that are no longer sold. */
   status: "active" | "inactive";
 }
@@ -43,8 +53,13 @@ export const EMPTY_PRODUCT_FILTERS: ProductFilters = {
   companyId: "",
   q: "",
   sizeIds: [],
+  godownId: "",
   unit: "",
   lowOnly: false,
+  maxBoxes: null,
+  minQty: null,
+  maxQty: null,
+  stockState: "",
   status: "active",
 };
 
@@ -54,17 +69,30 @@ export function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID.test(value);
 }
 
+function parseNonNegNumber(raw: string | null): number | null {
+  if (!raw || !raw.trim()) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 /** Filters from the URL; anything invalid is dropped. */
 export function productFiltersFromParams(params: URLSearchParams, allowInactive: boolean): ProductFilters {
   const company = params.get("company") ?? "";
+  const godown = params.get("godown") ?? "";
   const sizes = (params.get("size") ?? "").split(",").filter(isUuid);
   const unit = params.get("unit");
+  const stock = params.get("stock");
   return {
     companyId: isUuid(company) ? company : "",
     q: (params.get("q") ?? "").slice(0, 60),
     sizeIds: [...new Set(sizes.map((s) => s.toLowerCase()))].slice(0, MAX_SIZE_FILTERS),
+    godownId: isUuid(godown) ? godown : "",
     unit: UNIT_FILTERS.includes(unit ?? "") ? (unit as UnitFilter) : "",
     lowOnly: params.get("low") === "1",
+    maxBoxes: parseNonNegNumber(params.get("maxBoxes")),
+    minQty: parseNonNegNumber(params.get("minQty")),
+    maxQty: parseNonNegNumber(params.get("maxQty")),
+    stockState: stock === "in_stock" || stock === "out_of_stock" ? stock : "",
     status: allowInactive && params.get("status") === "inactive" ? "inactive" : "active",
   };
 }
@@ -74,8 +102,13 @@ export function productFiltersToParams(f: ProductFilters): URLSearchParams {
   if (f.companyId) p.set("company", f.companyId);
   if (f.q.trim()) p.set("q", f.q.trim());
   if (f.sizeIds.length) p.set("size", f.sizeIds.join(","));
+  if (f.godownId) p.set("godown", f.godownId);
   if (f.unit) p.set("unit", f.unit);
   if (f.lowOnly) p.set("low", "1");
+  if (f.maxBoxes !== null) p.set("maxBoxes", String(f.maxBoxes));
+  if (f.minQty !== null) p.set("minQty", String(f.minQty));
+  if (f.maxQty !== null) p.set("maxQty", String(f.maxQty));
+  if (f.stockState) p.set("stock", f.stockState);
   if (f.status === "inactive") p.set("status", "inactive");
   return p;
 }

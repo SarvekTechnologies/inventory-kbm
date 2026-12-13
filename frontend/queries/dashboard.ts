@@ -8,8 +8,8 @@ import { groupLowStockAlerts, type LowStockAlertItem, type LowStockSizeGroup, ty
 import type { SlipStatus } from "@/shared/slips";
 
 /**
- * Admin dashboard reads: consolidated RPCs so the dashboard loads in 3
- * parallel queries instead of 8+ separate requests.
+ * Admin dashboard reads: single consolidated aggregation RPC on initial load,
+ * with detailed report queries loaded only when the user opens them.
  */
 
 export interface WaitingSlipSummary {
@@ -21,6 +21,103 @@ export interface WaitingSlipSummary {
   lineCount: number;
 }
 
+export interface DashboardInventoryTotals {
+  totalBoxes: number;
+  totalLoosePieces: number;
+  totalPieces: number;
+  totalBags: number;
+  displayBoxes: number;
+  displayLoosePieces: number;
+  displayPieces: number;
+  displayBags: number;
+  damagedBoxes: number;
+  damagedLoosePieces: number;
+  damagedPieces: number;
+  damagedBags: number;
+  physicalBoxes: number;
+  physicalLoosePieces: number;
+  physicalPieces: number;
+  physicalBags: number;
+  physicalSqft: number;
+}
+
+export interface DashboardGodownSummary {
+  godownId: string;
+  godownName: string;
+  productsCount: number;
+  totalBoxes: number;
+  totalLoosePieces: number;
+  totalPieces: number;
+  totalBags: number;
+  damagedBoxes: number;
+  damagedLoosePieces: number;
+  damagedPieces: number;
+  damagedBags: number;
+  totalSqft: number;
+}
+
+export interface DashboardLowStockPreviewItem {
+  productId: string;
+  tileCode: string;
+  companyName: string;
+  sizeLabel: string;
+  unit: StockUnit;
+  piecesPerBox: number | null;
+  totalQty: number;
+  lowStockThreshold: number;
+}
+
+export interface DashboardRecentReceivedItem {
+  id: number;
+  productId: string;
+  tileCode: string;
+  companyName: string;
+  sizeLabel: string;
+  godownName: string;
+  unit: StockUnit;
+  piecesPerBox: number | null;
+  kind: "receipt" | "import";
+  qtyChange: number;
+  qtyAfter: number;
+  createdAt: string;
+  createdByName: string | null;
+  note: string | null;
+}
+
+export interface DashboardRecentDeductionItem {
+  id: number;
+  productId: string;
+  tileCode: string;
+  companyName: string;
+  sizeLabel: string;
+  godownName: string;
+  unit: StockUnit;
+  piecesPerBox: number | null;
+  qtyDeducted: number;
+  qtyAfter: number;
+  slipId: string | null;
+  slipNo: string | null;
+  customerName: string | null;
+  createdAt: string;
+  createdByName: string | null;
+}
+
+export interface DashboardSummary {
+  totalCompanies: number;
+  totalGodowns: number;
+  products: number;
+  lowStock: number;
+  waitingSlips: number;
+  finalizedToday: number;
+  pendingDamage: number;
+  inventoryTotals: DashboardInventoryTotals;
+  godownSummary: DashboardGodownSummary[];
+  recentWaitingSlips: WaitingSlipSummary[];
+  topLowStock: DashboardLowStockPreviewItem[];
+  recentReceived: DashboardRecentReceivedItem[];
+  recentDeductions: DashboardRecentDeductionItem[];
+}
+
 export interface DashboardOverview {
   products: number;
   lowStock: number;
@@ -30,12 +127,47 @@ export interface DashboardOverview {
   recentWaitingSlips: WaitingSlipSummary[];
 }
 
-interface RawOverview {
+interface RawSummary {
+  total_companies: number;
+  total_godowns: number;
   products: number;
   low_stock: number;
   waiting_slips: number;
   finalized_today: number;
   pending_damage: number;
+  inventory_totals: {
+    total_boxes: number;
+    total_loose_pieces: number;
+    total_pieces: number;
+    total_bags: number;
+    display_boxes: number;
+    display_loose_pieces: number;
+    display_pieces: number;
+    display_bags: number;
+    damaged_boxes: number;
+    damaged_loose_pieces: number;
+    damaged_pieces: number;
+    damaged_bags: number;
+    physical_boxes: number;
+    physical_loose_pieces: number;
+    physical_pieces: number;
+    physical_bags: number;
+    physical_sqft: number;
+  };
+  godown_summary: {
+    godown_id: string;
+    godown_name: string;
+    products_count: number;
+    total_boxes: number;
+    total_loose_pieces: number;
+    total_pieces: number;
+    total_bags: number;
+    damaged_boxes: number;
+    damaged_loose_pieces: number;
+    damaged_pieces: number;
+    damaged_bags: number;
+    total_sqft: number;
+  }[];
   recent_waiting_slips: {
     id: string;
     slip_no: string;
@@ -44,21 +176,101 @@ interface RawOverview {
     created_by_name: string | null;
     line_count: number;
   }[];
+  top_low_stock: {
+    product_id: string;
+    tile_code: string;
+    company_name: string;
+    size_label: string;
+    stock_unit: StockUnit;
+    pieces_per_box: number | null;
+    total_qty: number;
+    low_stock_threshold: number;
+  }[];
+  recent_received: {
+    id: number;
+    product_id: string;
+    tile_code: string;
+    company_name: string;
+    size_label: string;
+    godown_name: string;
+    stock_unit: StockUnit;
+    pieces_per_box: number | null;
+    kind: "receipt" | "import";
+    qty_change: number;
+    qty_after: number;
+    created_at: string;
+    created_by_name: string | null;
+    note: string | null;
+  }[];
+  recent_deductions: {
+    id: number;
+    product_id: string;
+    tile_code: string;
+    company_name: string;
+    size_label: string;
+    godown_name: string;
+    stock_unit: StockUnit;
+    pieces_per_box: number | null;
+    qty_deducted: number;
+    qty_after: number;
+    slip_id: string | null;
+    slip_no: string | null;
+    customer_name: string | null;
+    created_at: string;
+    created_by_name: string | null;
+  }[];
 }
 
-export function useDashboardOverview() {
+/** Single-roundtrip aggregated summary for the dashboard front page. */
+export function useDashboardSummary() {
   const qc = useQueryClient();
   const query = useQuery({
-    queryKey: ["dashboard", "overview"],
+    queryKey: ["dashboard", "summary"],
     staleTime: 60_000,
-    queryFn: async (): Promise<DashboardOverview> => {
-      const raw = unwrap(await getSupabase().rpc("admin_dashboard_overview")) as unknown as RawOverview;
+    queryFn: async (): Promise<DashboardSummary> => {
+      const raw = unwrap(await getSupabase().rpc("admin_dashboard_summary")) as unknown as RawSummary;
+      const t = raw.inventory_totals ?? {};
       return {
+        totalCompanies: Number(raw.total_companies ?? 0),
+        totalGodowns: Number(raw.total_godowns ?? 0),
         products: Number(raw.products ?? 0),
         lowStock: Number(raw.low_stock ?? 0),
         waitingSlips: Number(raw.waiting_slips ?? 0),
         finalizedToday: Number(raw.finalized_today ?? 0),
         pendingDamage: Number(raw.pending_damage ?? 0),
+        inventoryTotals: {
+          totalBoxes: Number(t.total_boxes ?? 0),
+          totalLoosePieces: Number(t.total_loose_pieces ?? 0),
+          totalPieces: Number(t.total_pieces ?? 0),
+          totalBags: Number(t.total_bags ?? 0),
+          displayBoxes: Number(t.display_boxes ?? 0),
+          displayLoosePieces: Number(t.display_loose_pieces ?? 0),
+          displayPieces: Number(t.display_pieces ?? 0),
+          displayBags: Number(t.display_bags ?? 0),
+          damagedBoxes: Number(t.damaged_boxes ?? 0),
+          damagedLoosePieces: Number(t.damaged_loose_pieces ?? 0),
+          damagedPieces: Number(t.damaged_pieces ?? 0),
+          damagedBags: Number(t.damaged_bags ?? 0),
+          physicalBoxes: Number(t.physical_boxes ?? 0),
+          physicalLoosePieces: Number(t.physical_loose_pieces ?? 0),
+          physicalPieces: Number(t.physical_pieces ?? 0),
+          physicalBags: Number(t.physical_bags ?? 0),
+          physicalSqft: Number(t.physical_sqft ?? 0),
+        },
+        godownSummary: (raw.godown_summary ?? []).map((g) => ({
+          godownId: g.godown_id,
+          godownName: g.godown_name,
+          productsCount: Number(g.products_count ?? 0),
+          totalBoxes: Number(g.total_boxes ?? 0),
+          totalLoosePieces: Number(g.total_loose_pieces ?? 0),
+          totalPieces: Number(g.total_pieces ?? 0),
+          totalBags: Number(g.total_bags ?? 0),
+          damagedBoxes: Number(g.damaged_boxes ?? 0),
+          damagedLoosePieces: Number(g.damaged_loose_pieces ?? 0),
+          damagedPieces: Number(g.damaged_pieces ?? 0),
+          damagedBags: Number(g.damaged_bags ?? 0),
+          totalSqft: Number(g.total_sqft ?? 0),
+        })),
         recentWaitingSlips: (raw.recent_waiting_slips ?? []).map((s) => ({
           id: s.id,
           slipNo: s.slip_no,
@@ -66,6 +278,49 @@ export function useDashboardOverview() {
           hasAttachment: Boolean(s.has_attachment),
           createdByName: s.created_by_name ?? null,
           lineCount: Number(s.line_count ?? 0),
+        })),
+        topLowStock: (raw.top_low_stock ?? []).map((l) => ({
+          productId: l.product_id,
+          tileCode: l.tile_code,
+          companyName: l.company_name,
+          sizeLabel: l.size_label,
+          unit: l.stock_unit,
+          piecesPerBox: l.pieces_per_box,
+          totalQty: Number(l.total_qty ?? 0),
+          lowStockThreshold: Number(l.low_stock_threshold ?? 0),
+        })),
+        recentReceived: (raw.recent_received ?? []).map((r) => ({
+          id: Number(r.id),
+          productId: r.product_id,
+          tileCode: r.tile_code,
+          companyName: r.company_name,
+          sizeLabel: r.size_label,
+          godownName: r.godown_name,
+          unit: r.stock_unit,
+          piecesPerBox: r.pieces_per_box,
+          kind: r.kind,
+          qtyChange: Number(r.qty_change),
+          qtyAfter: Number(r.qty_after),
+          createdAt: r.created_at,
+          createdByName: r.created_by_name ?? null,
+          note: r.note ?? null,
+        })),
+        recentDeductions: (raw.recent_deductions ?? []).map((d) => ({
+          id: Number(d.id),
+          productId: d.product_id,
+          tileCode: d.tile_code,
+          companyName: d.company_name,
+          sizeLabel: d.size_label,
+          godownName: d.godown_name,
+          unit: d.stock_unit,
+          piecesPerBox: d.pieces_per_box,
+          qtyDeducted: Number(d.qty_deducted),
+          qtyAfter: Number(d.qty_after),
+          slipId: d.slip_id ?? null,
+          slipNo: d.slip_no ?? null,
+          customerName: d.customer_name ?? null,
+          createdAt: d.created_at,
+          createdByName: d.created_by_name ?? null,
         })),
       };
     },
@@ -109,9 +364,10 @@ export interface CompanySummary {
   physicalSqft: number;
 }
 
-export function useCompanySummary() {
+export function useCompanySummary(enabled = true) {
   return useQuery({
     queryKey: ["dashboard", "company-summary-v2"],
+    enabled,
     staleTime: 60_000,
     queryFn: async (): Promise<CompanySummary[]> =>
       unwrap(await getSupabase().rpc("company_stock_summary_v2")).map((r) => ({
@@ -145,9 +401,10 @@ export interface LowStockAlertsResult {
   groups: LowStockSizeGroup[];
 }
 
-export function useLowStockAlerts() {
+export function useLowStockAlerts(enabled = true) {
   return useQuery({
     queryKey: ["dashboard", "low-stock-alerts"],
+    enabled,
     staleTime: 60_000,
     queryFn: async (): Promise<LowStockAlertsResult> => {
       const rows = unwrap(await getSupabase().rpc("low_stock_alerts"));
@@ -284,9 +541,10 @@ interface RawTodaySlipSummary {
   }[];
 }
 
-export function useTodaySlipsSummary() {
+export function useTodaySlipsSummary(enabled = true) {
   return useQuery({
     queryKey: ["dashboard", "today-slips-summary"],
+    enabled,
     staleTime: 30_000,
     queryFn: async (): Promise<TodaySlipsSummary> => {
       const raw = unwrap(await getSupabase().rpc("today_slips_summary")) as unknown as RawTodaySlipSummary;

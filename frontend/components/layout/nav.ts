@@ -63,6 +63,8 @@ export const NAV: Record<Role, NavSection[]> = {
         { href: "/admin/stock/adjustments", label: "Correct a count", icon: SlidersHorizontal },
         { href: "/admin/ledger", label: "Stock history", icon: BookOpenText },
         { href: "/admin/reports", label: "Reports & Excel", icon: BarChart3 },
+        { href: "/admin/reports?view=godown", label: "Godown-wise report", icon: Warehouse },
+        { href: "/admin/reports?view=low-stock", label: "Low-stock report", icon: TriangleAlert },
       ],
     },
     {
