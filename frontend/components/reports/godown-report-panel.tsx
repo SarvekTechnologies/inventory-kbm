@@ -26,7 +26,7 @@ import { useToast } from "@/frontend/components/ui/toast";
 import { useDebouncedValue } from "@/frontend/hooks/use-debounced-value";
 import { useOnlineStatus } from "@/frontend/hooks/use-online-status";
 import { cn } from "@/frontend/lib/cn";
-import { exportGodownWiseReport, type ReportExportFormat } from "@/frontend/lib/export-reports";
+import { exportGodownAsSizeExcel, exportGodownWiseReport, type ReportExportFormat } from "@/frontend/lib/export-reports";
 import { useMasterList } from "@/frontend/queries/master-data";
 import {
   EMPTY_GODOWN_REPORT_FILTERS,
@@ -60,7 +60,7 @@ export function GodownReportPanel({ initialGodownId = "" }: { initialGodownId?: 
   const [maxQtyText, setMaxQtyText] = useState("");
   const [page, setPage] = useState(0);
   const [breakdownTab, setBreakdownTab] = useState<BreakdownTab>("company");
-  const [exporting, setExporting] = useState<{ format: ReportExportFormat; rows: number } | null>(null);
+  const [exporting, setExporting] = useState<{ kind: ReportExportFormat | "size"; rows: number } | null>(null);
 
   const debouncedQ = useDebouncedValue(filters.q, 250);
   const debouncedMaxBoxes = useDebouncedValue(maxBoxesText, 300);
@@ -98,22 +98,28 @@ export function GodownReportPanel({ initialGodownId = "" }: { initialGodownId?: 
     setFilters(EMPTY_GODOWN_REPORT_FILTERS);
   }
 
+  const sizeLabels = useMemo(
+    () => sizes.filter((s) => queryFilters.sizeIds.includes(s.id)).map((s) => s.label),
+    [sizes, queryFilters.sizeIds],
+  );
+
   const handleExport = useCallback(
-    async (format: ReportExportFormat) => {
-      setExporting({ format, rows: 0 });
+    async (kind: ReportExportFormat | "size") => {
+      setExporting({ kind, rows: 0 });
       try {
-        const count = await exportGodownWiseReport(queryFilters, format, "godown", (rows) =>
-          setExporting({ format, rows }),
-        );
+        const count =
+          kind === "size"
+            ? await exportGodownAsSizeExcel({ ...queryFilters, sizeLabels }, (rows) => setExporting({ kind, rows }))
+            : await exportGodownWiseReport(queryFilters, kind, "godown", (rows) => setExporting({ kind, rows }));
         if (count === 0) toast.info("No matching stock rows to export.");
-        else toast.success(`Exported ${formatNumber(count)} rows (${format.toUpperCase()}).`);
+        else toast.success(`Exported ${formatNumber(count)} rows (${kind === "size" ? "Size Excel" : kind.toUpperCase()}).`);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Export failed.");
       } finally {
         setExporting(null);
       }
     },
-    [queryFilters, toast],
+    [queryFilters, sizeLabels, toast],
   );
 
   // Aggregate company and size totals across selected godowns (while also preserving per-godown rows).
@@ -209,11 +215,11 @@ export function GodownReportPanel({ initialGodownId = "" }: { initialGodownId?: 
               variant="primary"
               size="md"
               disabled={!online || exporting !== null}
-              loading={exporting?.format === "xlsx"}
+              loading={exporting?.kind === "xlsx"}
               onClick={() => void handleExport("xlsx")}
             >
               <FileSpreadsheet className="size-4" aria-hidden />
-              {exporting?.format === "xlsx" && exporting.rows > 0
+              {exporting?.kind === "xlsx" && exporting.rows > 0
                 ? `${formatNumber(exporting.rows)} rows…`
                 : "Download Excel (.xlsx)"}
             </Button>
@@ -221,11 +227,23 @@ export function GodownReportPanel({ initialGodownId = "" }: { initialGodownId?: 
               variant="outline"
               size="md"
               disabled={!online || exporting !== null}
-              loading={exporting?.format === "csv"}
+              loading={exporting?.kind === "size"}
+              onClick={() => void handleExport("size")}
+            >
+              <FileSpreadsheet className="size-4" aria-hidden />
+              {exporting?.kind === "size" && exporting.rows > 0
+                ? `${formatNumber(exporting.rows)} rows…`
+                : "Size Sheet (.xlsx)"}
+            </Button>
+            <Button
+              variant="outline"
+              size="md"
+              disabled={!online || exporting !== null}
+              loading={exporting?.kind === "csv"}
               onClick={() => void handleExport("csv")}
             >
               <Download className="size-4" aria-hidden />
-              {exporting?.format === "csv" && exporting.rows > 0
+              {exporting?.kind === "csv" && exporting.rows > 0
                 ? `${formatNumber(exporting.rows)} rows…`
                 : "Download CSV"}
             </Button>

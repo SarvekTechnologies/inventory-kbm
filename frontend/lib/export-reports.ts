@@ -1,5 +1,6 @@
 "use client";
 
+import { buildSizeReportSheets, type SizeReportRow } from "@/frontend/lib/size-report";
 import { fetchSearchInventoryPage } from "@/frontend/queries/inventory";
 import {
   fetchGodownInventoryPage,
@@ -42,7 +43,7 @@ export function buildCsvContent<T>(columns: readonly ExportColumn<T>[], rows: re
   return `\uFEFF${[headerLine, ...dataLines].join("\r\n")}`;
 }
 
-function triggerDownload(blob: Blob, filename: string) {
+export function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -51,7 +52,15 @@ function triggerDownload(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-interface ExportSheet {
+/** Loads ExcelJS Workbook reliably across CJS/ESM bundlers. */
+export async function loadExcelWorkbook() {
+  const excel = await import("exceljs");
+  const Workbook = excel.Workbook ?? (excel as unknown as { default?: { Workbook?: typeof excel.Workbook } }).default?.Workbook;
+  if (!Workbook) throw new Error("Excel workbook library failed to load.");
+  return new Workbook();
+}
+
+export interface ExportSheet {
   name: string;
   columns: { header: string; key: string; width?: number }[];
   records: Record<string, string | number>[];
@@ -69,9 +78,8 @@ function makeSheet<T>(name: string, columns: readonly ExportColumn<T>[], rows: r
   };
 }
 
-async function writeWorkbookAndDownload(filename: string, sheets: ExportSheet[]) {
-  const { Workbook } = await import("exceljs");
-  const wb = new Workbook();
+export async function writeWorkbookAndDownload(filename: string, sheets: ExportSheet[]) {
+  const wb = await loadExcelWorkbook();
   for (const s of sheets) {
     const ws = wb.addWorksheet(s.name);
     ws.columns = s.columns;
@@ -133,19 +141,27 @@ async function fetchAllProductReportRows(
   return collected;
 }
 
-export async function exportCompanyWiseReport(
+async function exportProductSummaryReport(
+  kind: "company" | "size",
   filters: Partial<ProductFilters>,
   format: ReportExportFormat,
   onProgress?: (rows: number) => void,
+  options?: { godownName?: string },
 ): Promise<number> {
   const rows = await fetchAllProductReportRows(filters, onProgress);
-  const hasGodown = Boolean(filters.godownId);
+  if (rows.length === 0) return 0;
 
-  const sorted = [...rows].sort(
-    (a, b) =>
-      compareNatural(a.companyName, b.companyName) ||
-      compareNatural(a.tileCode, b.tileCode) ||
-      compareNatural(a.sizeLabel, b.sizeLabel),
+  const hasGodown = Boolean(filters.godownId);
+  const godownLabel = hasGodown ? (options?.godownName || "Selected godown") : "All godowns";
+
+  const sorted = [...rows].sort((a, b) =>
+    kind === "size"
+      ? compareNatural(a.sizeLabel, b.sizeLabel) ||
+        compareNatural(a.companyName, b.companyName) ||
+        compareNatural(a.tileCode, b.tileCode)
+      : compareNatural(a.companyName, b.companyName) ||
+        compareNatural(a.tileCode, b.tileCode) ||
+        compareNatural(a.sizeLabel, b.sizeLabel),
   );
 
   const mapped = sorted.map((p) => {
@@ -161,6 +177,7 @@ export async function exportCompanyWiseReport(
       tileCode: p.tileCode,
       sizeLabel: p.sizeLabel,
       categoryName: p.categoryName ?? "",
+      godownName: godownLabel,
       setup: SETUP_LABEL[unitSetup(p)],
       piecesPerBox: p.piecesPerBox ?? "",
       totalBoxes: isBoxed ? formatTotalBoxesText(boxes, loose, p.unit) : "—",
@@ -173,169 +190,100 @@ export async function exportCompanyWiseReport(
     };
   });
 
-  const columns: ExportColumn<(typeof mapped)[number]>[] = [
-    { header: "Company Name", key: "companyName", width: 22, value: (r) => r.companyName },
-    { header: "Product / Tile Code", key: "tileCode", width: 20, value: (r) => r.tileCode },
-    { header: "Size", key: "sizeLabel", width: 12, value: (r) => r.sizeLabel },
+  type MappedRow = (typeof mapped)[number];
+  const leadingCols: ExportColumn<MappedRow>[] =
+    kind === "size"
+      ? [
+          { header: "Tile Size", key: "sizeLabel", width: 14, value: (r) => r.sizeLabel },
+          { header: "Company Name", key: "companyName", width: 22, value: (r) => r.companyName },
+          { header: "Product / Tile Code", key: "tileCode", width: 20, value: (r) => r.tileCode },
+        ]
+      : [
+          { header: "Company Name", key: "companyName", width: 22, value: (r) => r.companyName },
+          { header: "Product / Tile Code", key: "tileCode", width: 20, value: (r) => r.tileCode },
+          { header: "Size", key: "sizeLabel", width: 12, value: (r) => r.sizeLabel },
+        ];
+
+  const columns: ExportColumn<MappedRow>[] = [
+    ...leadingCols,
     { header: "Category", key: "categoryName", width: 16, value: (r) => r.categoryName },
+    ...(hasGodown ? [{ header: "Godown", key: "godownName", width: 20, value: (r: MappedRow) => r.godownName }] : []),
     { header: "Unit Setup", key: "setup", width: 14, value: (r) => r.setup },
-    { header: "Pieces / Box", key: "piecesPerBox", width: 13, value: (r) => r.piecesPerBox },
+    ...(kind === "company" ? [{ header: "Pieces / Box", key: "piecesPerBox", width: 13, value: (r: MappedRow) => r.piecesPerBox }] : []),
     { header: "Total Boxes", key: "totalBoxes", width: 18, value: (r) => r.totalBoxes },
     { header: "Loose / Single Pcs", key: "loosePieces", width: 16, value: (r) => r.loosePieces },
-    { header: "Total Available Quantity", key: "totalAvailable", width: 26, value: (r) => r.totalAvailable },
+    {
+      header: kind === "size" ? "Total Quantity" : "Total Available Quantity",
+      key: "totalAvailable",
+      width: 26,
+      value: (r) => r.totalAvailable,
+    },
     { header: "Numeric Qty", key: "rawQty", width: 13, value: (r) => r.rawQty },
     { header: "Unit", key: "unit", width: 10, value: (r) => r.unit },
     { header: "Sq. Ft. (Info)", key: "sqft", width: 13, value: (r) => r.sqft },
-    { header: "Low Stock?", key: "isLow", width: 11, value: (r) => r.isLow },
+    ...(kind === "company" ? [{ header: "Low Stock?", key: "isLow", width: 11, value: (r: MappedRow) => r.isLow }] : []),
   ];
 
-  const filename = `company-wise-inventory-${dateStamp()}.${format}`;
+  const filename = `${kind === "size" ? "size-wise-inventory" : "company-wise-inventory"}-${dateStamp()}.${format}`;
   if (format === "csv") {
     downloadCsv(filename, columns, mapped);
-  } else {
-    // Build Company Summary sheet
-    const summaryMap = new Map<
-      string,
-      { companyName: string; products: number; boxes: number; loose: number; singlePcs: number; bags: number; sqft: number }
-    >();
-    for (const p of sorted) {
-      const avail = hasGodown && p.godownQty !== undefined && p.godownQty !== null ? p.godownQty : p.totalQty;
-      const cur = summaryMap.get(p.companyId) ?? {
-        companyName: p.companyName,
-        products: 0,
-        boxes: 0,
-        loose: 0,
-        singlePcs: 0,
-        bags: 0,
-        sqft: 0,
-      };
-      cur.products += 1;
-      if (p.unit === "box") cur.boxes += avail;
-      else if (p.unit === "piece" && p.piecesPerBox) {
-        cur.boxes += Math.floor(avail / p.piecesPerBox);
-        cur.loose += avail % p.piecesPerBox;
-      } else if (p.unit === "piece") cur.singlePcs += avail;
-      else if (p.unit === "bag") cur.bags += avail;
-      const sq = sqftForStock(avail, p.unit === "piece" ? { ...effectiveBoxSize(p, p.sizeLabel), unit: p.unit } : p);
-      if (sq) cur.sqft = Math.round((cur.sqft + sq) * 1000) / 1000;
-      summaryMap.set(p.companyId, cur);
-    }
-    const summaryRows = [...summaryMap.values()].sort((a, b) => compareNatural(a.companyName, b.companyName));
-    const summaryCols: ExportColumn<(typeof summaryRows)[number]>[] = [
-      { header: "Company Name", key: "companyName", width: 24, value: (r) => r.companyName },
-      { header: "Products", key: "products", width: 11, value: (r) => r.products },
-      { header: "Full Boxes", key: "boxes", width: 13, value: (r) => r.boxes },
-      { header: "Loose Pieces", key: "loose", width: 13, value: (r) => r.loose },
-      { header: "Single Pieces", key: "singlePcs", width: 14, value: (r) => r.singlePcs },
-      { header: "Bags", key: "bags", width: 11, value: (r) => r.bags },
-      { header: "Sq. Ft. (Info)", key: "sqft", width: 14, value: (r) => r.sqft },
-    ];
-    await writeWorkbookAndDownload(filename, [
-      makeSheet("Company-wise Inventory", columns, mapped),
-      makeSheet("Company Totals", summaryCols, summaryRows),
-    ]);
+    return mapped.length;
   }
+
+  const groupMap = new Map<
+    string,
+    { label: string; products: number; boxes: number; loose: number; singlePcs: number; bags: number; sqft: number }
+  >();
+  for (const p of sorted) {
+    const avail = hasGodown && p.godownQty !== undefined && p.godownQty !== null ? p.godownQty : p.totalQty;
+    const key = kind === "size" ? p.sizeId : p.companyId;
+    const label = kind === "size" ? p.sizeLabel : p.companyName;
+    const cur = groupMap.get(key) ?? { label, products: 0, boxes: 0, loose: 0, singlePcs: 0, bags: 0, sqft: 0 };
+    cur.products += 1;
+    if (p.unit === "box") cur.boxes += avail;
+    else if (p.unit === "piece" && p.piecesPerBox) {
+      cur.boxes += Math.floor(avail / p.piecesPerBox);
+      cur.loose += avail % p.piecesPerBox;
+    } else if (p.unit === "piece") cur.singlePcs += avail;
+    else if (p.unit === "bag") cur.bags += avail;
+    const sq = sqftForStock(avail, p.unit === "piece" ? { ...effectiveBoxSize(p, p.sizeLabel), unit: p.unit } : p);
+    if (sq) cur.sqft = Math.round((cur.sqft + sq) * 1000) / 1000;
+    groupMap.set(key, cur);
+  }
+  const summaryRows = [...groupMap.values()].sort((a, b) => compareNatural(a.label, b.label));
+  const summaryCols: ExportColumn<(typeof summaryRows)[number]>[] = [
+    { header: kind === "size" ? "Tile Size" : "Company Name", key: "label", width: 22, value: (r) => r.label },
+    { header: "Products", key: "products", width: 11, value: (r) => r.products },
+    { header: "Full Boxes", key: "boxes", width: 13, value: (r) => r.boxes },
+    { header: "Loose Pieces", key: "loose", width: 13, value: (r) => r.loose },
+    { header: "Single Pieces", key: "singlePcs", width: 14, value: (r) => r.singlePcs },
+    { header: "Bags", key: "bags", width: 11, value: (r) => r.bags },
+    { header: "Sq. Ft. (Info)", key: "sqft", width: 14, value: (r) => r.sqft },
+  ];
+
+  await writeWorkbookAndDownload(filename, [
+    makeSheet(kind === "size" ? "Size-wise Inventory" : "Company-wise Inventory", columns, mapped),
+    makeSheet(kind === "size" ? "Size Totals" : "Company Totals", summaryCols, summaryRows),
+  ]);
   return mapped.length;
+}
+
+export async function exportCompanyWiseReport(
+  filters: Partial<ProductFilters>,
+  format: ReportExportFormat,
+  onProgress?: (rows: number) => void,
+  options?: { godownName?: string },
+): Promise<number> {
+  return exportProductSummaryReport("company", filters, format, onProgress, options);
 }
 
 export async function exportSizeWiseReport(
   filters: Partial<ProductFilters>,
   format: ReportExportFormat,
   onProgress?: (rows: number) => void,
+  options?: { godownName?: string },
 ): Promise<number> {
-  const rows = await fetchAllProductReportRows(filters, onProgress);
-  const hasGodown = Boolean(filters.godownId);
-
-  const sorted = [...rows].sort(
-    (a, b) =>
-      compareNatural(a.sizeLabel, b.sizeLabel) ||
-      compareNatural(a.companyName, b.companyName) ||
-      compareNatural(a.tileCode, b.tileCode),
-  );
-
-  const mapped = sorted.map((p) => {
-    const avail = hasGodown && p.godownQty !== undefined && p.godownQty !== null ? p.godownQty : p.totalQty;
-    const isBoxed = p.unit === "box" || (p.unit === "piece" && p.piecesPerBox !== null);
-    const split = p.unit === "piece" && p.piecesPerBox ? splitBoxes(avail, p.piecesPerBox) : null;
-    const boxes = p.unit === "box" ? avail : split ? split.boxes : null;
-    const loose = split ? split.loose : null;
-    const sq = sqftForStock(avail, p.unit === "piece" ? { ...effectiveBoxSize(p, p.sizeLabel), unit: p.unit } : p);
-
-    return {
-      sizeLabel: p.sizeLabel,
-      companyName: p.companyName,
-      tileCode: p.tileCode,
-      categoryName: p.categoryName ?? "",
-      setup: SETUP_LABEL[unitSetup(p)],
-      totalBoxes: isBoxed ? formatTotalBoxesText(boxes, loose, p.unit) : "—",
-      loosePieces: loose ?? (p.unit === "piece" && !p.piecesPerBox ? avail : ""),
-      totalQuantity: formatTotalStockText(avail, p.unit, p.piecesPerBox),
-      rawQty: avail,
-      unit: unitWord(p.unit, 2),
-      sqft: sq ?? "",
-    };
-  });
-
-  const columns: ExportColumn<(typeof mapped)[number]>[] = [
-    { header: "Tile Size", key: "sizeLabel", width: 14, value: (r) => r.sizeLabel },
-    { header: "Company Name", key: "companyName", width: 22, value: (r) => r.companyName },
-    { header: "Product / Tile Code", key: "tileCode", width: 20, value: (r) => r.tileCode },
-    { header: "Category", key: "categoryName", width: 16, value: (r) => r.categoryName },
-    { header: "Unit Setup", key: "setup", width: 14, value: (r) => r.setup },
-    { header: "Total Boxes", key: "totalBoxes", width: 18, value: (r) => r.totalBoxes },
-    { header: "Loose / Single Pcs", key: "loosePieces", width: 16, value: (r) => r.loosePieces },
-    { header: "Total Quantity", key: "totalQuantity", width: 26, value: (r) => r.totalQuantity },
-    { header: "Numeric Qty", key: "rawQty", width: 13, value: (r) => r.rawQty },
-    { header: "Unit", key: "unit", width: 10, value: (r) => r.unit },
-    { header: "Sq. Ft. (Info)", key: "sqft", width: 13, value: (r) => r.sqft },
-  ];
-
-  const filename = `size-wise-inventory-${dateStamp()}.${format}`;
-  if (format === "csv") {
-    downloadCsv(filename, columns, mapped);
-  } else {
-    const sizeMap = new Map<
-      string,
-      { sizeLabel: string; products: number; boxes: number; loose: number; singlePcs: number; bags: number; sqft: number }
-    >();
-    for (const p of sorted) {
-      const avail = hasGodown && p.godownQty !== undefined && p.godownQty !== null ? p.godownQty : p.totalQty;
-      const cur = sizeMap.get(p.sizeId) ?? {
-        sizeLabel: p.sizeLabel,
-        products: 0,
-        boxes: 0,
-        loose: 0,
-        singlePcs: 0,
-        bags: 0,
-        sqft: 0,
-      };
-      cur.products += 1;
-      if (p.unit === "box") cur.boxes += avail;
-      else if (p.unit === "piece" && p.piecesPerBox) {
-        cur.boxes += Math.floor(avail / p.piecesPerBox);
-        cur.loose += avail % p.piecesPerBox;
-      } else if (p.unit === "piece") cur.singlePcs += avail;
-      else if (p.unit === "bag") cur.bags += avail;
-      const sq = sqftForStock(avail, p.unit === "piece" ? { ...effectiveBoxSize(p, p.sizeLabel), unit: p.unit } : p);
-      if (sq) cur.sqft = Math.round((cur.sqft + sq) * 1000) / 1000;
-      sizeMap.set(p.sizeId, cur);
-    }
-    const sizeRows = [...sizeMap.values()].sort((a, b) => compareNatural(a.sizeLabel, b.sizeLabel));
-    const sizeCols: ExportColumn<(typeof sizeRows)[number]>[] = [
-      { header: "Tile Size", key: "sizeLabel", width: 16, value: (r) => r.sizeLabel },
-      { header: "Products", key: "products", width: 11, value: (r) => r.products },
-      { header: "Full Boxes", key: "boxes", width: 13, value: (r) => r.boxes },
-      { header: "Loose Pieces", key: "loose", width: 13, value: (r) => r.loose },
-      { header: "Single Pieces", key: "singlePcs", width: 14, value: (r) => r.singlePcs },
-      { header: "Bags", key: "bags", width: 11, value: (r) => r.bags },
-      { header: "Sq. Ft. (Info)", key: "sqft", width: 14, value: (r) => r.sqft },
-    ];
-    await writeWorkbookAndDownload(filename, [
-      makeSheet("Size-wise Inventory", columns, mapped),
-      makeSheet("Size Totals", sizeCols, sizeRows),
-    ]);
-  }
-  return mapped.length;
+  return exportProductSummaryReport("size", filters, format, onProgress, options);
 }
 
 // ── C & D: Godown-wise & Complete Inventory Exports ──────────────────────
@@ -357,15 +305,30 @@ async function fetchAllGodownReportRows(
   return collected;
 }
 
+async function fetchFilteredGodownRows(
+  filters: GodownReportFilters & { stockState?: "" | "in_stock" | "out_of_stock" },
+  mode: "godown" | "complete",
+  onProgress?: (rows: number) => void,
+): Promise<GodownInventoryRow[]> {
+  const effectiveFilters: GodownReportFilters = {
+    ...filters,
+    includeZero: mode === "complete" || filters.stockState === "out_of_stock" ? true : filters.includeZero,
+    maxQty: filters.stockState === "out_of_stock" ? (filters.maxQty ?? 0) : filters.maxQty,
+  };
+  const rows = await fetchAllGodownReportRows(effectiveFilters, onProgress);
+  if (filters.stockState === "in_stock") return rows.filter((r) => r.availableQty > 0);
+  if (filters.stockState === "out_of_stock") return rows.filter((r) => r.availableQty <= 0);
+  return rows;
+}
+
 export async function exportGodownWiseReport(
-  filters: GodownReportFilters,
+  filters: GodownReportFilters & { stockState?: "" | "in_stock" | "out_of_stock" },
   format: ReportExportFormat,
   mode: "godown" | "complete" = "godown",
   onProgress?: (rows: number) => void,
 ): Promise<number> {
-  const effectiveFilters: GodownReportFilters =
-    mode === "complete" ? { ...filters, includeZero: true } : filters;
-  const rows = await fetchAllGodownReportRows(effectiveFilters, onProgress);
+  const rows = await fetchFilteredGodownRows(filters, mode, onProgress);
+  if (rows.length === 0) return 0;
 
   const sorted = [...rows].sort((a, b) =>
     mode === "complete"
@@ -476,6 +439,44 @@ export async function exportGodownWiseReport(
   return mapped.length;
 }
 
+/** Downloads the 3-column Size-wise Godown Sheet matching the exact Godown Report filters. */
+export async function exportGodownAsSizeExcel(
+  filters: GodownReportFilters & { stockState?: "" | "in_stock" | "out_of_stock"; sizeLabels?: string[] },
+  onProgress?: (rows: number) => void,
+): Promise<number> {
+  const rows = await fetchFilteredGodownRows(filters, "godown", onProgress);
+  if (rows.length === 0) return 0;
+
+  const sizeRows: SizeReportRow[] = rows.map((r) => ({
+    godownName: r.godownName,
+    tileCode: r.tileCode,
+    sizeId: r.sizeId,
+    sizeLabel: r.sizeLabel,
+    qty: r.availableQty,
+    unit: r.unit,
+    piecesPerBox: r.piecesPerBox,
+  }));
+
+  const sheets = buildSizeReportSheets(sizeRows, filters.sizeIds);
+  const cols: ExportColumn<{ godownName: string; box: string | number; tileCode: string }>[] = [
+    { header: "Godown Name", key: "godownName", width: 24, value: (r) => r.godownName },
+    { header: "Box", key: "box", width: 18, value: (r) => r.box },
+    { header: "Tile Code", key: "tileCode", width: 22, value: (r) => r.tileCode },
+  ];
+  const sizePart =
+    filters.sizeLabels && filters.sizeLabels.length === 1
+      ? filters.sizeLabels[0]!.replace(/[^a-zA-Z0-9._-]+/g, "-")
+      : filters.sizeIds.length > 0
+        ? `${filters.sizeIds.length}-sizes`
+        : "all-sizes";
+  const filename = `size-stock-${sizePart}-filtered-${dateStamp()}.xlsx`;
+  await writeWorkbookAndDownload(
+    filename,
+    sheets.map((s) => makeSheet(s.name, cols, s.rows)),
+  );
+  return rows.length;
+}
+
 // ── E: Low-Stock Report Full Export ──────────────────────────────────────
 
 export async function exportLowStockReport(
@@ -493,6 +494,8 @@ export async function exportLowStockReport(
     if (page.rows.length < EXPORT_BATCH_SIZE || collected.length >= page.totalCount) break;
     offset += page.rows.length;
   }
+
+  if (collected.length === 0) return 0;
 
   const mapped = collected.map((r) => ({
     companyName: r.companyName,

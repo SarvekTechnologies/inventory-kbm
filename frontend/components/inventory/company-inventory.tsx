@@ -20,7 +20,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { SizeExportButton } from "@/frontend/components/excel/export-button";
+import { FilteredInventoryExportButtons, SizeExportButton } from "@/frontend/components/excel/export-button";
 import { SizePicker } from "@/frontend/components/inventory/size-picker";
 import { ProductThumb } from "@/frontend/components/products/product-thumb";
 import { showQty, StockActionForm } from "@/frontend/components/products/stock-actions";
@@ -374,14 +374,18 @@ function ProductList({
         </Button>
         <h1 className="min-w-0 flex-1 text-2xl font-semibold break-words">{headingParts.join(" · ")}</h1>
         {area === "admin" && (
-          <SizeExportButton
-            variant="outline"
-            sizeIds={filters.sizeIds}
-            sizeLabels={activeSizes.filter((s) => filters.sizeIds.includes(s.id)).map((s) => s.label)}
-            companyId={filters.companyId}
-          >
-            {filters.sizeIds.length > 0 ? "Size Excel" : "Excel by size"}
-          </SizeExportButton>
+          <div className="flex flex-wrap items-center gap-2">
+            <SizeExportButton
+              variant="outline"
+              size="md"
+              filters={filters}
+              sizeLabels={activeSizes.filter((s) => filters.sizeIds.includes(s.id)).map((s) => s.label)}
+              godownName={godown?.name}
+            >
+              {filters.sizeIds.length > 0 ? "Size Excel" : "Excel by size"}
+            </SizeExportButton>
+            <FilteredInventoryExportButtons filters={filters} godownName={godown?.name} />
+          </div>
         )}
       </header>
 

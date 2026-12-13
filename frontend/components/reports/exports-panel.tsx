@@ -18,9 +18,16 @@ import {
 } from "@/frontend/lib/export-reports";
 import { useMasterList } from "@/frontend/queries/master-data";
 import { EMPTY_GODOWN_REPORT_FILTERS } from "@/frontend/queries/reports";
-import { EMPTY_PRODUCT_FILTERS, formatNumber } from "@/shared/catalog";
+import { EMPTY_PRODUCT_FILTERS, formatNumber, type ProductFilters } from "@/shared/catalog";
+import { SETUP_LABEL } from "@/shared/units";
 
 type ActiveJob = { id: string; format: ReportExportFormat; rows: number } | null;
+
+function parseOptNum(raw: string): number | null {
+  if (!raw.trim()) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
 
 export function ExportsPanel() {
   const toast = useToast();
@@ -33,20 +40,43 @@ export function ExportsPanel() {
   const [godownId, setGodownId] = useState("");
   const [sizeIds, setSizeIds] = useState<string[]>([]);
   const [q, setQ] = useState("");
+  const [unit, setUnit] = useState<ProductFilters["unit"]>("");
+  const [stockState, setStockState] = useState<ProductFilters["stockState"]>("");
   const [lowOnly, setLowOnly] = useState(false);
   const [maxBoxesText, setMaxBoxesText] = useState("");
+  const [minQtyText, setMinQtyText] = useState("");
+  const [maxQtyText, setMaxQtyText] = useState("");
   const [job, setJob] = useState<ActiveJob>(null);
 
   const pickedLabels = useMemo(
     () => sizes.filter((s) => sizeIds.includes(s.id)).map((s) => s.label),
     [sizes, sizeIds],
   );
+  const godownName = useMemo(
+    () => godowns.find((g) => g.id === godownId)?.name,
+    [godowns, godownId],
+  );
 
-  const maxBoxes = useMemo(() => {
-    if (!maxBoxesText.trim()) return null;
-    const n = Number(maxBoxesText);
-    return Number.isFinite(n) && n >= 0 ? n : null;
-  }, [maxBoxesText]);
+  const maxBoxes = useMemo(() => parseOptNum(maxBoxesText), [maxBoxesText]);
+  const minQty = useMemo(() => parseOptNum(minQtyText), [minQtyText]);
+  const maxQty = useMemo(() => parseOptNum(maxQtyText), [maxQtyText]);
+
+  const productFilters = useMemo<ProductFilters>(
+    () => ({
+      ...EMPTY_PRODUCT_FILTERS,
+      companyId,
+      godownId,
+      sizeIds,
+      q,
+      unit,
+      lowOnly,
+      maxBoxes,
+      minQty,
+      maxQty,
+      stockState,
+    }),
+    [companyId, godownId, sizeIds, q, unit, lowOnly, maxBoxes, minQty, maxQty, stockState],
+  );
 
   const runExport = useCallback(
     async (kind: "company" | "size" | "godown" | "complete", format: ReportExportFormat) => {
@@ -55,20 +85,24 @@ export function ExportsPanel() {
         const onProgress = (rows: number) => setJob({ id: kind, format, rows });
         let count = 0;
         if (kind === "company") {
-          count = await exportCompanyWiseReport(
-            { ...EMPTY_PRODUCT_FILTERS, companyId, godownId, sizeIds, q, lowOnly, maxBoxes },
-            format,
-            onProgress,
-          );
+          count = await exportCompanyWiseReport(productFilters, format, onProgress, { godownName });
         } else if (kind === "size") {
-          count = await exportSizeWiseReport(
-            { ...EMPTY_PRODUCT_FILTERS, companyId, godownId, sizeIds, q, lowOnly, maxBoxes },
-            format,
-            onProgress,
-          );
+          count = await exportSizeWiseReport(productFilters, format, onProgress, { godownName });
         } else {
           count = await exportGodownWiseReport(
-            { ...EMPTY_GODOWN_REPORT_FILTERS, companyId, godownId, sizeIds, q, lowOnly, maxBoxes },
+            {
+              ...EMPTY_GODOWN_REPORT_FILTERS,
+              companyId,
+              godownId,
+              sizeIds,
+              q,
+              unit,
+              lowOnly,
+              maxBoxes,
+              minQty,
+              maxQty,
+              stockState,
+            },
             format,
             kind,
             onProgress,
@@ -82,10 +116,21 @@ export function ExportsPanel() {
         setJob(null);
       }
     },
-    [companyId, godownId, sizeIds, q, lowOnly, maxBoxes, toast],
+    [productFilters, godownName, companyId, godownId, sizeIds, q, unit, lowOnly, maxBoxes, minQty, maxQty, stockState, toast],
   );
 
-  const hasFilters = Boolean(companyId || godownId || sizeIds.length || q.trim() || lowOnly || maxBoxesText.trim());
+  const hasFilters = Boolean(
+    companyId ||
+      godownId ||
+      sizeIds.length ||
+      q.trim() ||
+      unit ||
+      stockState ||
+      lowOnly ||
+      maxBoxesText.trim() ||
+      minQtyText.trim() ||
+      maxQtyText.trim(),
+  );
 
   return (
     <div className="flex flex-col gap-5">
@@ -106,8 +151,12 @@ export function ExportsPanel() {
                 setGodownId("");
                 setSizeIds([]);
                 setQ("");
+                setUnit("");
+                setStockState("");
                 setLowOnly(false);
                 setMaxBoxesText("");
+                setMinQtyText("");
+                setMaxQtyText("");
               }}
             >
               <X className="size-4" aria-hidden /> Clear filters
@@ -145,25 +194,62 @@ export function ExportsPanel() {
           <SizePicker sizes={sizes} value={sizeIds} onChange={setSizeIds} />
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
-          <label className="flex cursor-pointer items-center gap-2 text-sm">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          <Select
+            aria-label="Unit filter"
+            className="h-10 text-sm"
+            value={unit}
+            onChange={(e) => setUnit(e.target.value as ProductFilters["unit"])}
+          >
+            <option value="">All units</option>
+            {(["box_piece", "box", "piece", "bag"] as const).map((u) => (
+              <option key={u} value={u}>
+                {SETUP_LABEL[u]}
+              </option>
+            ))}
+          </Select>
+          <Select
+            aria-label="Stock availability filter"
+            className="h-10 text-sm"
+            value={stockState}
+            onChange={(e) => setStockState(e.target.value as ProductFilters["stockState"])}
+          >
+            <option value="">Any quantity</option>
+            <option value="in_stock">In stock (&gt; 0)</option>
+            <option value="out_of_stock">Out of stock (0)</option>
+          </Select>
+          <Input
+            id="exp-max-boxes"
+            aria-label="Max boxes"
+            type="number"
+            min={0}
+            className="h-10 text-sm"
+            placeholder="Max boxes (≤)"
+            value={maxBoxesText}
+            onChange={(e) => setMaxBoxesText(e.target.value)}
+          />
+          <Input
+            aria-label="Min available quantity"
+            type="number"
+            min={0}
+            className="h-10 text-sm"
+            placeholder="Min qty"
+            value={minQtyText}
+            onChange={(e) => setMinQtyText(e.target.value)}
+          />
+          <Input
+            aria-label="Max available quantity"
+            type="number"
+            min={0}
+            className="h-10 text-sm"
+            placeholder="Max qty"
+            value={maxQtyText}
+            onChange={(e) => setMaxQtyText(e.target.value)}
+          />
+          <label className="flex h-10 cursor-pointer items-center gap-2 rounded-control border border-border px-3 text-sm">
             <input type="checkbox" className="size-4" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} />
-            Saved low-stock alerts only
+            Low-stock only
           </label>
-          <div className="flex items-center gap-2">
-            <label htmlFor="exp-max-boxes" className="text-sm text-muted">
-              Max boxes (≤)
-            </label>
-            <Input
-              id="exp-max-boxes"
-              type="number"
-              min={0}
-              className="h-9 w-28 text-sm"
-              placeholder="e.g. 40"
-              value={maxBoxesText}
-              onChange={(e) => setMaxBoxesText(e.target.value)}
-            />
-          </div>
         </div>
       </Card>
 
@@ -198,13 +284,15 @@ export function ExportsPanel() {
         />
       </div>
 
-      {/* Legacy quick 3-column size godown sheet */}
+      {/* Legacy quick 3-column size godown sheet — now honours ALL filters */}
       <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
         <div>
           <h3 className="font-semibold">Quick 3-Column Size-wise Godown Sheet (Excel)</h3>
-          <p className="text-sm text-muted">Compact sheet with only Godown Name, Box, and Tile Code per selected size tab.</p>
+          <p className="text-sm text-muted">
+            Compact sheet with Godown Name, Box, and Tile Code per selected size tab, filtered by all active stock &amp; quantity filters above.
+          </p>
         </div>
-        <SizeExportButton sizeIds={sizeIds} sizeLabels={pickedLabels} companyId={companyId}>
+        <SizeExportButton filters={productFilters} sizeLabels={pickedLabels} godownName={godownName}>
           {pickedLabels.length === 1
             ? `Download ${pickedLabels[0]} Sheet`
             : pickedLabels.length > 1

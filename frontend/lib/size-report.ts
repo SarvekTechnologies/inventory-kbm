@@ -17,6 +17,105 @@ export interface SizeReportSheet {
   rows: { godownName: string; box: number | string; tileCode: string }[];
 }
 
+export interface ProductStockSnapshot {
+  id: string;
+  tileCode: string;
+  sizeId: string;
+  sizeLabel: string;
+  unit: StockUnit;
+  piecesPerBox: number | null;
+  godownQty?: number | null;
+}
+
+export interface RawGodownStockSnapshot {
+  productId: string;
+  godownName: string;
+  qty: number;
+  displayQty: number;
+}
+
+/**
+ * Combines filtered products with per-godown available balances (`qty - displayQty`)
+ * into normalized rows ready for `buildSizeReportSheets`, respecting stock state and
+ * zero-stock fallback when quantity filters match empty tiles.
+ */
+export function expandProductsToSizeReportRows(
+  products: readonly ProductStockSnapshot[],
+  godownStocks: readonly RawGodownStockSnapshot[],
+  options: {
+    godownId?: string;
+    godownName?: string;
+    stockState?: "" | "in_stock" | "out_of_stock";
+    includeZeroFallback?: boolean;
+  } = {},
+): SizeReportRow[] {
+  if (products.length === 0) return [];
+
+  if (options.godownId) {
+    const gName = options.godownName || "Selected godown";
+    return products.map((p) => ({
+      godownName: gName,
+      tileCode: p.tileCode,
+      sizeId: p.sizeId,
+      sizeLabel: p.sizeLabel,
+      qty: Math.max(0, Number(p.godownQty ?? 0)),
+      unit: p.unit,
+      piecesPerBox: p.piecesPerBox,
+    }));
+  }
+
+  const byProduct = new Map<string, { godownName: string; available: number }[]>();
+  for (const s of godownStocks) {
+    const available = Math.max(0, Number(s.qty) - Number(s.displayQty ?? 0));
+    if (available <= 0) continue;
+    const list = byProduct.get(s.productId);
+    if (list) list.push({ godownName: s.godownName, available });
+    else byProduct.set(s.productId, [{ godownName: s.godownName, available }]);
+  }
+
+  const out: SizeReportRow[] = [];
+  for (const p of products) {
+    if (options.stockState === "out_of_stock") {
+      out.push({
+        godownName: "No godown stock",
+        tileCode: p.tileCode,
+        sizeId: p.sizeId,
+        sizeLabel: p.sizeLabel,
+        qty: 0,
+        unit: p.unit,
+        piecesPerBox: p.piecesPerBox,
+      });
+      continue;
+    }
+
+    const stocked = byProduct.get(p.id) ?? [];
+    if (stocked.length > 0) {
+      for (const g of stocked) {
+        out.push({
+          godownName: g.godownName,
+          tileCode: p.tileCode,
+          sizeId: p.sizeId,
+          sizeLabel: p.sizeLabel,
+          qty: g.available,
+          unit: p.unit,
+          piecesPerBox: p.piecesPerBox,
+        });
+      }
+    } else if (options.includeZeroFallback && options.stockState !== "in_stock") {
+      out.push({
+        godownName: "No godown stock",
+        tileCode: p.tileCode,
+        sizeId: p.sizeId,
+        sizeLabel: p.sizeLabel,
+        qty: 0,
+        unit: p.unit,
+        piecesPerBox: p.piecesPerBox,
+      });
+    }
+  }
+  return out;
+}
+
 /**
  * Formats godown stock as a simple Box value:
  *  - Whole boxes -> number (so Excel SUM() works directly)

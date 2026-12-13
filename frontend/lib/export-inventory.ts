@@ -1,15 +1,18 @@
 "use client";
 
 import { unwrap } from "@/frontend/lib/db-errors";
-import { buildSizeReportSheets, type SizeReportRow } from "@/frontend/lib/size-report";
+import { loadExcelWorkbook, triggerDownload } from "@/frontend/lib/export-reports";
+import { buildSizeReportSheets, expandProductsToSizeReportRows } from "@/frontend/lib/size-report";
 import { getSupabase } from "@/frontend/lib/supabase";
-import { fetchProductPage } from "@/frontend/queries/inventory";
+import { fetchProductPage, fetchSearchInventoryPage, type ProductRow } from "@/frontend/queries/inventory";
 import { effectiveBoxSize, splitBoxes, sqftForStock } from "@/shared/boxes";
-import { EMPTY_PRODUCT_FILTERS, type ProductFilters, type StockUnit } from "@/shared/catalog";
+import { EMPTY_PRODUCT_FILTERS, type ProductFilters } from "@/shared/catalog";
 import { SETUP_LABEL, unitSetup, unitWord } from "@/shared/units";
 
 /** Upper bound for one export; larger catalogues should filter by company. */
-export const EXPORT_MAX_ROWS = 20_000;
+export const EXPORT_MAX_ROWS = 50_000;
+const EXPORT_PAGE_SIZE = 1000;
+const STOCK_IN_CHUNK = 200;
 
 /**
  * Builds an .xlsx of the inventory in the browser, reading 1,000 rows per
@@ -17,8 +20,7 @@ export const EXPORT_MAX_ROWS = 20_000;
  */
 export async function exportInventory(filters: Partial<ProductFilters> = {}, onProgress?: (rows: number) => void): Promise<number> {
   const f: ProductFilters = { ...EMPTY_PRODUCT_FILTERS, ...filters };
-  const { Workbook } = await import("exceljs");
-  const wb = new Workbook();
+  const wb = await loadExcelWorkbook();
   const ws = wb.addWorksheet("Inventory");
   ws.columns = [
     { header: "Company", key: "company", width: 22 },
@@ -45,7 +47,7 @@ export async function exportInventory(filters: Partial<ProductFilters> = {}, onP
   let cursor = null;
   let rows = 0;
   do {
-    const page = await fetchProductPage(f, cursor, 1000);
+    const page = await fetchProductPage(f, cursor, EXPORT_PAGE_SIZE);
     for (const p of page.rows) {
       // Boxes use this tile's own box size; blank when it has none.
       const boxed = p.unit === "piece" && p.piecesPerBox;
@@ -78,77 +80,107 @@ export async function exportInventory(filters: Partial<ProductFilters> = {}, onP
 
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `inventory-${new Date().toISOString().slice(0, 10)}.xlsx`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  triggerDownload(blob, `inventory-${new Date().toISOString().slice(0, 10)}.xlsx`);
   return rows;
 }
 
-interface RawSizeStockRow {
+export interface SizeGodownExportOptions extends Partial<ProductFilters> {
+  sizeLabels?: string[];
+  godownName?: string;
+  includeZero?: boolean;
+}
+
+interface RawProductGodownStockRow {
+  product_id: string;
   qty: number;
-  godowns: { name: string } | null;
-  products: {
-    tile_code: string;
-    size_id: string;
-    stock_unit: StockUnit;
-    pieces_per_box: number | null;
-    sizes: { label: string } | null;
-  } | null;
+  display_qty: number | null;
+  godowns: { name: string; active: boolean } | null;
 }
 
 /**
- * Downloads a simple Excel report filtered by the chosen size(s) with ONLY:
- * Godown Name, Box, and Tile Code. Returns row count (0 if nothing has stock).
+ * Downloads a compact Excel report grouped into one sheet per Size with:
+ * Godown Name, Box, and Tile Code — honouring ALL active stock, quantity,
+ * godown, search, unit, low-stock, and status filters.
  */
 export async function exportSizeGodownReport(
-  options: { sizeIds?: string[]; sizeLabels?: string[]; companyId?: string } = {},
+  options: SizeGodownExportOptions = {},
   onProgress?: (rows: number) => void,
 ): Promise<number> {
-  const sizeIds = options.sizeIds ?? [];
-  const companyId = options.companyId ?? "";
+  const f: ProductFilters = {
+    ...EMPTY_PRODUCT_FILTERS,
+    ...options,
+    sizeIds: options.sizeIds ?? [],
+    companyId: options.companyId ?? "",
+  };
   const supabase = getSupabase();
-  const collected: SizeReportRow[] = [];
+
+  // 1. Fetch the exact matching filtered products from the server-side search RPC.
+  const matchedProducts: ProductRow[] = [];
   let offset = 0;
-  const PAGE = 1000;
-
-  while (collected.length < EXPORT_MAX_ROWS) {
-    let q = supabase
-      .from("stock")
-      .select("qty, godown_id, product_id, godowns!inner(name, active), products!inner(tile_code, size_id, company_id, stock_unit, pieces_per_box, active, sizes(label))")
-      .eq("products.active", true)
-      .eq("godowns.active", true)
-      .gt("qty", 0);
-    if (sizeIds.length > 0) q = q.in("products.size_id", sizeIds);
-    if (companyId) q = q.eq("products.company_id", companyId);
-    const batch = unwrap(
-      await q.order("godown_id").order("product_id").range(offset, offset + PAGE - 1),
-    ) as unknown as RawSizeStockRow[];
-
-    for (const r of batch) {
-      if (!r.products || !r.godowns) continue;
-      collected.push({
-        godownName: r.godowns.name,
-        tileCode: r.products.tile_code,
-        sizeId: r.products.size_id,
-        sizeLabel: r.products.sizes?.label ?? "",
-        qty: Number(r.qty),
-        unit: r.products.stock_unit,
-        piecesPerBox: r.products.pieces_per_box,
-      });
-    }
-    onProgress?.(collected.length);
-    if (batch.length < PAGE) break;
-    offset += PAGE;
+  while (matchedProducts.length < EXPORT_MAX_ROWS) {
+    const page = await fetchSearchInventoryPage(f, offset, EXPORT_PAGE_SIZE);
+    matchedProducts.push(...page.rows);
+    onProgress?.(matchedProducts.length);
+    if (page.nextOffset === null || page.rows.length === 0) break;
+    offset = page.nextOffset;
   }
+
+  if (matchedProducts.length === 0) return 0;
+
+  // 2. Resolve godown-level available quantities for those exact matching products.
+  let godownName = options.godownName ?? "";
+  if (f.godownId && !godownName) {
+    const gRow = unwrap(await supabase.from("godowns").select("name").eq("id", f.godownId).maybeSingle());
+    godownName = gRow?.name ?? "Selected godown";
+  }
+
+  const rawGodownStocks: { productId: string; godownName: string; qty: number; displayQty: number }[] = [];
+  if (!f.godownId && f.stockState !== "out_of_stock") {
+    const ids = matchedProducts.map((p) => p.id);
+    for (let i = 0; i < ids.length; i += STOCK_IN_CHUNK) {
+      const chunk = ids.slice(i, i + STOCK_IN_CHUNK);
+      const batch = unwrap(
+        await supabase
+          .from("stock")
+          .select("product_id, qty, display_qty, godowns!inner(name, active)")
+          .in("product_id", chunk)
+          .eq("godowns.active", true)
+          .gt("qty", 0),
+      ) as unknown as RawProductGodownStockRow[];
+      for (const r of batch) {
+        if (!r.godowns) continue;
+        rawGodownStocks.push({
+          productId: r.product_id,
+          godownName: r.godowns.name,
+          qty: Number(r.qty),
+          displayQty: Number(r.display_qty ?? 0),
+        });
+      }
+    }
+  }
+
+  const hasQtyOrStockFilter = Boolean(
+    options.includeZero ||
+      f.stockState === "out_of_stock" ||
+      f.maxBoxes !== null ||
+      f.minQty !== null ||
+      f.maxQty !== null ||
+      f.lowOnly ||
+      f.q.trim() ||
+      f.status === "inactive",
+  );
+
+  const collected = expandProductsToSizeReportRows(matchedProducts, rawGodownStocks, {
+    godownId: f.godownId || undefined,
+    godownName,
+    stockState: f.stockState,
+    includeZeroFallback: f.stockState !== "in_stock" && hasQtyOrStockFilter,
+  });
 
   if (collected.length === 0) return 0;
 
-  const sheets = buildSizeReportSheets(collected, sizeIds);
-  const { Workbook } = await import("exceljs");
-  const wb = new Workbook();
+  const sheets = buildSizeReportSheets(collected, f.sizeIds);
+  const wb = await loadExcelWorkbook();
   for (const sheet of sheets) {
     const ws = wb.addWorksheet(sheet.name);
     ws.columns = [
@@ -166,16 +198,12 @@ export async function exportSizeGodownReport(
   const sizePart =
     options.sizeLabels && options.sizeLabels.length === 1
       ? options.sizeLabels[0]!.replace(/[^a-zA-Z0-9._-]+/g, "-")
-      : sizeIds.length > 0
-        ? `${sizeIds.length}-sizes`
+      : f.sizeIds.length > 0
+        ? `${f.sizeIds.length}-sizes`
         : "all-sizes";
+  const suffix = `${f.godownId ? "-godown" : ""}${hasQtyOrStockFilter ? "-filtered" : ""}`;
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `size-stock-${sizePart}-${new Date().toISOString().slice(0, 10)}.xlsx`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  triggerDownload(blob, `size-stock-${sizePart}${suffix}-${new Date().toISOString().slice(0, 10)}.xlsx`);
   return collected.length;
 }
