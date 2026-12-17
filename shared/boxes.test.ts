@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { describeBoxSize, effectiveBoxSize, sqftPerBoxFromSize, sqftPerPieceFromSize, formatBoxParts, formatBoxes, formatStockQty, splitBoxes, sqftForPieces, sqftPerPieceFromBox, totalPieces } from "./boxes";
+import {
+  describeBoxSize,
+  effectiveBoxSize,
+  formatBoxParts,
+  formatBoxes,
+  formatHistoryQty,
+  formatStockQty,
+  movementBeforeAfter,
+  splitBoxes,
+  sqftForPieces,
+  sqftPerBoxFromSize,
+  sqftPerPieceFromBox,
+  sqftPerPieceFromSize,
+  totalPieces,
+} from "./boxes";
 
 describe("boxes", () => {
   it("total pieces = boxes x pieces per box + loose", () => {
@@ -22,6 +36,16 @@ describe("boxes", () => {
     expect(formatBoxParts(0, 1)).toBe("1 pc");
     expect(formatStockQty(23, { unit: "piece", piecesPerBox: 6 })).toBe("3 boxes + 5 pcs");
     expect(formatStockQty(12, { unit: "bag", piecesPerBox: null })).toBe("12 bags");
+  });
+  it("formats history quantities in boxes without raw pieces and computes before/after", () => {
+    expect(formatHistoryQty(0, { unit: "piece", piecesPerBox: 6 })).toBe("0 boxes");
+    expect(formatHistoryQty(60, { unit: "piece", piecesPerBox: 6 })).toBe("10 boxes");
+    expect(formatHistoryQty(240, { unit: "piece", piecesPerBox: 6 })).toBe("40 boxes");
+    expect(formatHistoryQty(63, { unit: "piece", piecesPerBox: 6 })).toBe("10 boxes + 3 pcs");
+    expect(formatHistoryQty(12, { unit: "box", piecesPerBox: null })).toBe("12 boxes");
+    expect(formatHistoryQty(8, { unit: "bag", piecesPerBox: null })).toBe("8 bags");
+    expect(movementBeforeAfter(240, -60)).toEqual({ before: 300, change: -60, after: 240 });
+    expect(movementBeforeAfter(120, 120)).toEqual({ before: 0, change: 120, after: 120 });
   });
   it("uses the tile's own box area for sq ft", () => {
     expect(sqftForPieces(6, { piecesPerBox: 6, sqftPerBox: 15.5, sqftPerPiece: 2.5833 })).toBe(15.5);

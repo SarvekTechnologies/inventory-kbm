@@ -16,9 +16,9 @@ import { useToast } from "@/frontend/components/ui/toast";
 import { cn } from "@/frontend/lib/cn";
 import { EMPTY_LEDGER_FILTERS, useDeleteStockMovement, useLedger, type LedgerFilters } from "@/frontend/queries/ledger";
 import { useMasterList } from "@/frontend/queries/master-data";
-import { MOVEMENT_LABEL, type Movement } from "@/frontend/queries/stock";
-import { DATA_RETENTION_DAYS, formatNumber } from "@/shared/catalog";
-import { unitWord } from "@/shared/units";
+import { MOVEMENT_LABEL, movementDirectionLabel, type Movement } from "@/frontend/queries/stock";
+import { formatHistoryQty } from "@/shared/boxes";
+import { DATA_RETENTION_DAYS } from "@/shared/catalog";
 
 /** Stock changes from the last 5 days, newest first. */
 export function LedgerPage() {
@@ -48,7 +48,9 @@ export function LedgerPage() {
         <h1 className="flex items-center gap-2 text-2xl font-semibold">
           <BookOpenText className="size-6 text-primary" aria-hidden /> Stock history
         </h1>
-        <p className="text-muted">Stock changes from the last {DATA_RETENTION_DAYS} days, with the balance after each change.</p>
+        <p className="text-muted">
+          Stock changes from the last {DATA_RETENTION_DAYS} days showing previous stock (before), received or deducted boxes, and balance after.
+        </p>
       </header>
 
       <Card className="grid gap-2 p-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -96,51 +98,82 @@ export function LedgerPage() {
                 <th className="p-3 font-medium">When</th>
                 <th className="p-3 font-medium">Tile</th>
                 <th className="p-3 font-medium">Godown</th>
-                <th className="p-3 font-medium">Change</th>
-                <th className="p-3 text-right font-medium">Qty</th>
-                <th className="p-3 text-right font-medium">After</th>
+                <th className="p-3 font-medium">Action / Slip</th>
+                <th className="p-3 text-right font-medium">Before</th>
+                <th className="p-3 text-right font-medium">Change (+ / −)</th>
+                <th className="p-3 text-right font-medium">Now (After)</th>
                 <th className="p-3 font-medium">By / note</th>
                 <th className="p-3 font-medium"><span className="sr-only">Delete</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {items.map((m) => (
-                <tr key={m.id}>
-                  <td className="p-3 text-sm whitespace-nowrap">{new Date(m.createdAt).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}</td>
-                  <td className="p-3 font-medium">{m.tileCode}</td>
-                  <td className="p-3">{m.godownName}</td>
-                  <td className="p-3">
-                    {m.slipId ? (
-                      <Link href={`/admin/slips/${m.slipId}`} className="text-primary underline">
-                        {MOVEMENT_LABEL[m.kind]}
-                      </Link>
-                    ) : (
-                      MOVEMENT_LABEL[m.kind]
-                    )}
-                  </td>
-                  <td className={cn("p-3 text-right font-semibold tabular-nums", m.qtyChange < 0 ? "text-danger" : "text-success")}>
-                    {m.qtyChange > 0 ? "+" : ""}
-                    {formatNumber(m.qtyChange)} {unitWord(m.unit, Math.abs(m.qtyChange))}
-                  </td>
-                  <td className="p-3 text-right tabular-nums">{formatNumber(m.qtyAfter)}</td>
-                  <td className="p-3 text-sm text-muted">
-                    {m.byName ?? ""}
-                    {m.note ? `${m.byName ? " · " : ""}${m.note}` : ""}
-                  </td>
-                  <td className="p-3 text-right">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="text-danger"
-                      aria-label={`Delete history entry for ${m.tileCode}`}
-                      title="Delete permanently"
-                      onClick={() => setDeleting(m)}
+              {items.map((m) => {
+                const isIn = m.qtyChange > 0;
+                const boxSpec = { unit: m.unit, piecesPerBox: m.piecesPerBox };
+                const beforeText = formatHistoryQty(m.qtyBefore, boxSpec);
+                const changeText = formatHistoryQty(Math.abs(m.qtyChange), boxSpec);
+                const afterText = formatHistoryQty(m.qtyAfter, boxSpec);
+                const direction = movementDirectionLabel(m.kind, m.qtyChange);
+                const details = [m.byName, m.customerName ? `Customer: ${m.customerName}` : null, m.note]
+                  .filter(Boolean)
+                  .join(" · ");
+                return (
+                  <tr key={m.id} className="hover:bg-surface-muted/30">
+                    <td className="p-3 text-sm whitespace-nowrap tabular-nums">
+                      {new Date(m.createdAt).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}
+                    </td>
+                    <td className="p-3 font-medium whitespace-nowrap">
+                      {m.productId ? (
+                        <Link href={`/admin/products/${m.productId}`} className="hover:text-primary hover:underline">
+                          {m.tileCode}
+                        </Link>
+                      ) : (
+                        m.tileCode
+                      )}
+                    </td>
+                    <td className="p-3 whitespace-nowrap">{m.godownName}</td>
+                    <td className="p-3 whitespace-nowrap">
+                      {m.slipId ? (
+                        <Link href={`/admin/slips/${m.slipId}`} className="font-medium text-primary underline">
+                          {MOVEMENT_LABEL[m.kind]}
+                          {m.slipNo ? ` (${m.slipNo})` : ""}
+                        </Link>
+                      ) : (
+                        MOVEMENT_LABEL[m.kind]
+                      )}
+                    </td>
+                    <td className="p-3 text-right whitespace-nowrap text-muted tabular-nums">{beforeText}</td>
+                    <td
+                      className={cn(
+                        "p-3 text-right whitespace-nowrap tabular-nums",
+                        isIn ? "text-success" : "text-danger",
+                      )}
                     >
-                      <Trash2 className="size-4" aria-hidden />
-                    </Button>
-                  </td>
-                </tr>
-              ))}
+                      <span className="block font-semibold">
+                        {isIn ? "+" : "−"}
+                        {changeText}
+                      </span>
+                      <span className="block text-xs font-normal text-muted">{direction}</span>
+                    </td>
+                    <td className="p-3 text-right font-semibold whitespace-nowrap text-foreground tabular-nums">
+                      {afterText}
+                    </td>
+                    <td className="p-3 text-sm text-muted">{details}</td>
+                    <td className="p-3 text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="text-danger"
+                        aria-label={`Delete history entry for ${m.tileCode}`}
+                        title="Delete permanently"
+                        onClick={() => setDeleting(m)}
+                      >
+                        <Trash2 className="size-4" aria-hidden />
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </Card>

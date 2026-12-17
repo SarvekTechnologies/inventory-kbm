@@ -34,7 +34,7 @@ import {
   type TodaySlipRecord,
 } from "@/frontend/queries/dashboard";
 import { useMasterList } from "@/frontend/queries/master-data";
-import { formatBoxParts } from "@/shared/boxes";
+import { formatBoxParts, formatHistoryQty, movementBeforeAfter } from "@/shared/boxes";
 import { formatNumber } from "@/shared/catalog";
 import { summarizeSlipQuantities, type SlipStatus } from "@/shared/slips";
 
@@ -583,9 +583,14 @@ function FinalizationHistoryTable({
                 r.qty !== null && r.unit
                   ? showQty(r.qty, { unit: r.unit, piecesPerBox: r.unit === "piece" ? r.piecesPerBox : null })
                   : "—";
+              const spec = r.stockUnit ? { unit: r.stockUnit, piecesPerBox: r.piecesPerBox } : null;
+              const deductionFlow =
+                spec && r.qtyAfter !== null && r.deductedQty !== null
+                  ? movementBeforeAfter(r.qtyAfter, -r.deductedQty)
+                  : null;
               const leftDisplay =
-                r.qtyAfter !== null && r.stockUnit
-                  ? showQty(r.qtyAfter, { unit: r.stockUnit, piecesPerBox: r.piecesPerBox })
+                spec && r.qtyAfter !== null
+                  ? formatHistoryQty(r.qtyAfter, spec)
                   : null;
               return (
                 <tr key={`${r.slipId}-${r.lineNo ?? "empty"}-${idx}`} className="hover:bg-surface-muted/35">
@@ -617,15 +622,21 @@ function FinalizationHistoryTable({
                   </td>
                   <td className="px-3 py-2.5 text-right tabular-nums">
                     <span className="font-semibold">{qtyDisplay}</span>
-                    {r.deductedQty !== null && r.stockUnit && (
+                    {r.deductedQty !== null && spec && (
                       <span className="block text-xs text-danger">
-                        −{showQty(r.deductedQty, { unit: r.stockUnit, piecesPerBox: r.piecesPerBox })}
+                        −{formatHistoryQty(r.deductedQty, spec)}
                       </span>
                     )}
                   </td>
                   <td className="px-3 py-2.5">
                     <span>{r.godownName ?? "—"}</span>
-                    {leftDisplay !== null && <span className="block text-xs text-muted tabular-nums">left: {leftDisplay}</span>}
+                    {deductionFlow && spec ? (
+                      <span className="block text-xs text-muted tabular-nums">
+                        {formatHistoryQty(deductionFlow.before, spec)} → {formatHistoryQty(deductionFlow.after, spec)}
+                      </span>
+                    ) : (
+                      leftDisplay !== null && <span className="block text-xs text-muted tabular-nums">left: {leftDisplay}</span>
+                    )}
                   </td>
                   <td className="px-3 py-2.5 text-xs whitespace-nowrap tabular-nums">
                     {fmtDateTime(r.finalizedAt ?? r.createdAt, true)}

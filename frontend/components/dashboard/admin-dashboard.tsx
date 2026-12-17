@@ -48,7 +48,7 @@ import {
   type WaitingSlipSummary,
 } from "@/frontend/queries/dashboard";
 import { useOldSlipCleanup } from "@/frontend/queries/slips";
-import { formatBoxParts } from "@/shared/boxes";
+import { formatBoxParts, formatHistoryQty, movementBeforeAfter } from "@/shared/boxes";
 import { formatNumber } from "@/shared/catalog";
 
 export { CompanyTable };
@@ -515,25 +515,34 @@ const RecentActivityGrid = memo(function RecentActivityGrid({
           <p className="py-4 text-sm text-muted">No stock receipts recorded yet.</p>
         ) : (
           <ul className="divide-y divide-border/70">
-            {received.map((r) => (
-              <li key={r.id} className="flex items-start justify-between gap-3 py-2 text-sm">
-                <div className="min-w-0 flex-1">
-                  <Link href={`/admin/products/${r.productId}`} className="font-medium text-foreground hover:text-primary hover:underline">
-                    {r.tileCode}
-                  </Link>
-                  <p className="truncate text-xs text-muted">
-                    {r.companyName} · {r.sizeLabel} · {r.godownName}
-                  </p>
-                  <p className="text-xs text-muted tabular-nums">
-                    {fmtDateTime(r.createdAt)}
-                    {r.createdByName ? ` · ${r.createdByName}` : ""}
-                  </p>
-                </div>
-                <span className="shrink-0 font-semibold text-success tabular-nums">
-                  +{showQty(r.qtyChange, { unit: r.unit, piecesPerBox: r.piecesPerBox })}
-                </span>
-              </li>
-            ))}
+            {received.map((r) => {
+              const spec = { unit: r.unit, piecesPerBox: r.piecesPerBox };
+              const { before, change, after } = movementBeforeAfter(r.qtyAfter, r.qtyChange);
+              return (
+                <li key={r.id} className="flex items-start justify-between gap-3 py-2 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <Link href={`/admin/products/${r.productId}`} className="font-medium text-foreground hover:text-primary hover:underline">
+                      {r.tileCode}
+                    </Link>
+                    <p className="truncate text-xs text-muted">
+                      {r.companyName} · {r.sizeLabel} · {r.godownName}
+                    </p>
+                    <p className="text-xs text-muted tabular-nums">
+                      {fmtDateTime(r.createdAt)}
+                      {r.createdByName ? ` · ${r.createdByName}` : ""}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <span className="block font-semibold text-success">
+                      +{formatHistoryQty(Math.abs(change), spec)}
+                    </span>
+                    <span className="block text-xs text-muted">
+                      {formatHistoryQty(before, spec)} → {formatHistoryQty(after, spec)}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
@@ -552,33 +561,42 @@ const RecentActivityGrid = memo(function RecentActivityGrid({
           <p className="py-4 text-sm text-muted">No finalized slip deductions yet.</p>
         ) : (
           <ul className="divide-y divide-border/70">
-            {deductions.map((d) => (
-              <li key={d.id} className="flex items-start justify-between gap-3 py-2 text-sm">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Link href={`/admin/products/${d.productId}`} className="font-medium text-foreground hover:text-primary hover:underline">
-                      {d.tileCode}
-                    </Link>
-                    {d.slipId && d.slipNo && (
-                      <Link href={`/admin/slips/${d.slipId}`} className="text-xs font-medium text-primary hover:underline">
-                        ({d.slipNo})
+            {deductions.map((d) => {
+              const spec = { unit: d.unit, piecesPerBox: d.piecesPerBox };
+              const { before, change, after } = movementBeforeAfter(d.qtyAfter, -d.qtyDeducted);
+              return (
+                <li key={d.id} className="flex items-start justify-between gap-3 py-2 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Link href={`/admin/products/${d.productId}`} className="font-medium text-foreground hover:text-primary hover:underline">
+                        {d.tileCode}
                       </Link>
-                    )}
+                      {d.slipId && d.slipNo && (
+                        <Link href={`/admin/slips/${d.slipId}`} className="text-xs font-medium text-primary hover:underline">
+                          ({d.slipNo})
+                        </Link>
+                      )}
+                    </div>
+                    <p className="truncate text-xs text-muted">
+                      {d.companyName} · {d.sizeLabel} · {d.godownName}
+                      {d.customerName ? ` · ${d.customerName}` : ""}
+                    </p>
+                    <p className="text-xs text-muted tabular-nums">
+                      {fmtDateTime(d.createdAt)}
+                      {d.createdByName ? ` · ${d.createdByName}` : ""}
+                    </p>
                   </div>
-                  <p className="truncate text-xs text-muted">
-                    {d.companyName} · {d.sizeLabel} · {d.godownName}
-                    {d.customerName ? ` · ${d.customerName}` : ""}
-                  </p>
-                  <p className="text-xs text-muted tabular-nums">
-                    {fmtDateTime(d.createdAt)}
-                    {d.createdByName ? ` · ${d.createdByName}` : ""}
-                  </p>
-                </div>
-                <span className="shrink-0 font-semibold text-danger tabular-nums">
-                  −{showQty(d.qtyDeducted, { unit: d.unit, piecesPerBox: d.piecesPerBox })}
-                </span>
-              </li>
-            ))}
+                  <div className="shrink-0 text-right tabular-nums">
+                    <span className="block font-semibold text-danger">
+                      −{formatHistoryQty(Math.abs(change), spec)}
+                    </span>
+                    <span className="block text-xs text-muted">
+                      {formatHistoryQty(before, spec)} → {formatHistoryQty(after, spec)}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

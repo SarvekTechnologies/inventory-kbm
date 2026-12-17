@@ -3,7 +3,6 @@
 import { ArrowDownLeft, ArrowUpRight, Boxes, ClipboardList, History, PackageMinus, PackagePlus, Warehouse } from "lucide-react";
 import Link from "next/link";
 import { memo, useState } from "react";
-import { showQty } from "@/frontend/components/products/stock-actions";
 import { fmtDateTime, SlipStatusBadge } from "@/frontend/components/slips/slip-status-badge";
 import { Badge } from "@/frontend/components/ui/badge";
 import { Button } from "@/frontend/components/ui/button";
@@ -17,8 +16,8 @@ import {
   type ProductMovementFilter,
   type ProductRow,
 } from "@/frontend/queries/inventory";
-import { MOVEMENT_LABEL } from "@/frontend/queries/stock";
-import { formatNumber, formatQty } from "@/shared/catalog";
+import { MOVEMENT_LABEL, movementDirectionLabel } from "@/frontend/queries/stock";
+import { formatHistoryQty, movementBeforeAfter } from "@/shared/boxes";
 
 interface ProductActivityPanelProps {
   product: Pick<ProductRow, "id" | "tileCode" | "unit" | "piecesPerBox" | "totalQty" | "displayTotal" | "damagedTotal">;
@@ -73,11 +72,8 @@ export const ProductActivityPanel = memo(function ProductActivityPanel({
                 <PackagePlus className="size-4 text-success" aria-hidden />
               </span>
               <p className="mt-1 text-lg font-semibold text-success tabular-nums">
-                +{showQty(s.totalReceived, product)}
+                +{formatHistoryQty(s.totalReceived, product)}
               </p>
-              {product.unit === "piece" && product.piecesPerBox ? (
-                <p className="text-xs text-muted tabular-nums">{formatQty(s.totalReceived, "piece")}</p>
-              ) : null}
               <p className="mt-1 text-xs text-muted tabular-nums">
                 {s.receiptCount} {s.receiptCount === 1 ? "entry" : "entries"}
                 {s.lastReceivedAt ? ` · Last: ${fmtDateTime(s.lastReceivedAt)}` : ""}
@@ -90,14 +86,11 @@ export const ProductActivityPanel = memo(function ProductActivityPanel({
                 <PackageMinus className="size-4 text-danger" aria-hidden />
               </span>
               <p className="mt-1 text-lg font-semibold text-danger tabular-nums">
-                −{showQty(s.totalSold, product)}
+                −{formatHistoryQty(s.totalSold, product)}
               </p>
-              {product.unit === "piece" && product.piecesPerBox ? (
-                <p className="text-xs text-muted tabular-nums">{formatQty(s.totalSold, "piece")}</p>
-              ) : null}
               <p className="mt-1 text-xs text-muted tabular-nums">
                 {s.deductionCount} {s.deductionCount === 1 ? "slip" : "slips"}
-                {s.totalReversed > 0 ? ` (${showQty(s.totalReversed, product)} undone)` : ""}
+                {s.totalReversed > 0 ? ` (${formatHistoryQty(s.totalReversed, product)} undone)` : ""}
                 {s.lastDeductedAt ? ` · Last: ${fmtDateTime(s.lastDeductedAt)}` : ""}
               </p>
             </div>
@@ -108,15 +101,12 @@ export const ProductActivityPanel = memo(function ProductActivityPanel({
                 <Boxes className="size-4 text-primary" aria-hidden />
               </span>
               <p className="mt-1 text-lg font-semibold text-foreground tabular-nums">
-                {showQty(s.currentAvailable, product)}
+                {formatHistoryQty(s.currentAvailable, product)}
               </p>
-              {product.unit === "piece" && product.piecesPerBox ? (
-                <p className="text-xs text-muted tabular-nums">{formatQty(s.currentAvailable, "piece")}</p>
-              ) : null}
               <p className="mt-1 text-xs text-muted tabular-nums">
                 In godowns
-                {s.currentDisplay > 0 ? ` · ${showQty(s.currentDisplay, product)} display` : ""}
-                {s.currentDamaged > 0 ? ` · ${showQty(s.currentDamaged, product)} damaged` : ""}
+                {s.currentDisplay > 0 ? ` · ${formatHistoryQty(s.currentDisplay, product)} display` : ""}
+                {s.currentDamaged > 0 ? ` · ${formatHistoryQty(s.currentDamaged, product)} damaged` : ""}
               </p>
             </div>
           </div>
@@ -143,16 +133,16 @@ export const ProductActivityPanel = memo(function ProductActivityPanel({
                         </span>
                       </td>
                       <td className="px-3 py-2 text-right font-medium text-success tabular-nums">
-                        {g.receivedQty > 0 ? `+${showQty(g.receivedQty, product)}` : "—"}
+                        {g.receivedQty > 0 ? `+${formatHistoryQty(g.receivedQty, product)}` : "—"}
                       </td>
                       <td className="px-3 py-2 text-right font-medium text-danger tabular-nums">
-                        {g.soldQty > 0 ? `−${showQty(g.soldQty, product)}` : "—"}
+                        {g.soldQty > 0 ? `−${formatHistoryQty(g.soldQty, product)}` : "—"}
                       </td>
                       <td className="px-3 py-2 text-right font-semibold tabular-nums">
-                        {showQty(Math.max(0, g.currentQty - g.displayQty), product)}
+                        {formatHistoryQty(Math.max(0, g.currentQty - g.displayQty), product)}
                         {g.damagedQty > 0 && (
                           <span className="block text-xs font-normal text-danger">
-                            +{showQty(g.damagedQty, product)} damaged
+                            +{formatHistoryQty(g.damagedQty, product)} damaged
                           </span>
                         )}
                       </td>
@@ -233,6 +223,8 @@ export const ProductActivityPanel = memo(function ProductActivityPanel({
               <ul className="divide-y divide-border rounded-control border border-border bg-surface">
                 {rows.map((m) => {
                   const isIn = m.qtyChange > 0;
+                  const { before, change, after } = movementBeforeAfter(m.qtyAfter, m.qtyChange);
+                  const direction = movementDirectionLabel(m.kind, change);
                   return (
                     <li key={m.id} className="flex flex-wrap items-start justify-between gap-3 px-3 py-2.5 text-sm">
                       <div className="min-w-0 flex-1">
@@ -264,13 +256,12 @@ export const ProductActivityPanel = memo(function ProductActivityPanel({
                       <div className="shrink-0 text-right tabular-nums">
                         <span className={cn("block font-semibold", isIn ? "text-success" : "text-danger")}>
                           {isIn ? "+" : "−"}
-                          {showQty(Math.abs(m.qtyChange), product)}
+                          {formatHistoryQty(Math.abs(change), product)}{" "}
+                          <span className="text-xs font-normal text-muted">({direction})</span>
                         </span>
                         <span className="block text-xs text-muted">
-                          After: {showQty(m.qtyAfter, product)}
-                          {product.unit === "piece" && product.piecesPerBox
-                            ? ` (${formatNumber(m.qtyAfter)} pcs)`
-                            : ""}
+                          Before: {formatHistoryQty(before, product)} → Now:{" "}
+                          <span className="font-semibold text-foreground">{formatHistoryQty(after, product)}</span>
                         </span>
                       </div>
                     </li>

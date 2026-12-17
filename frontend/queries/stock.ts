@@ -5,6 +5,7 @@ import { assertOnline, unwrap } from "@/frontend/lib/db-errors";
 import { getSupabase } from "@/frontend/lib/supabase";
 import { inventoryKeys } from "@/frontend/queries/inventory";
 import { thumbPath } from "@/frontend/queries/product-photos";
+import { movementBeforeAfter } from "@/shared/boxes";
 import { retentionCutoffIso, type StockUnit } from "@/shared/catalog";
 import type { Database } from "@/shared/database.types";
 import { BUCKETS } from "@/shared/supabase-config";
@@ -169,23 +170,29 @@ export function useDeleteProduct() {
 
 export interface Movement {
   id: number;
+  productId: string | null;
   createdAt: string;
   kind: Database["public"]["Enums"]["movement_kind"];
+  qtyBefore: number;
   qtyChange: number;
   qtyAfter: number;
   note: string | null;
   godownName: string;
   slipId: string | null;
+  slipNo: string | null;
+  customerName: string | null;
   tileCode: string;
   unit: StockUnit;
+  piecesPerBox: number | null;
   byName: string | null;
 }
 
 export const MOVEMENT_COLUMNS =
-  "id, created_at, kind, qty_change, qty_after, note, slip_id, created_by, godowns(name), products(tile_code, stock_unit)";
+  "id, product_id, created_at, kind, qty_change, qty_after, note, slip_id, created_by, godowns(name), products(tile_code, stock_unit, pieces_per_box), loading_slips(slip_no, customer_name)";
 
 interface RawMovement {
   id: number;
+  product_id: string | null;
   created_at: string;
   kind: Movement["kind"];
   qty_change: number;
@@ -194,22 +201,29 @@ interface RawMovement {
   slip_id: string | null;
   created_by: string | null;
   godowns: { name: string } | null;
-  products: { tile_code: string; stock_unit: StockUnit } | null;
+  products: { tile_code: string; stock_unit: StockUnit; pieces_per_box: number | null } | null;
+  loading_slips: { slip_no: string; customer_name: string | null } | null;
 }
 
 export function toMovement(r: RawMovement, names: Map<string, string>): Movement {
+  const { before, change, after } = movementBeforeAfter(Number(r.qty_after), Number(r.qty_change));
   return {
     id: r.id,
+    productId: r.product_id,
     createdAt: r.created_at,
     kind: r.kind,
-    qtyChange: Number(r.qty_change),
-    qtyAfter: Number(r.qty_after),
+    qtyBefore: before,
+    qtyChange: change,
+    qtyAfter: after,
     // The bulk "add products" function stamps every row with this note; it adds nothing.
     note: r.note === "Excel import" ? null : r.note,
     godownName: r.godowns?.name ?? "",
     slipId: r.slip_id,
+    slipNo: r.loading_slips?.slip_no ?? null,
+    customerName: r.loading_slips?.customer_name ?? null,
     tileCode: r.products?.tile_code ?? "",
     unit: r.products?.stock_unit ?? "piece",
+    piecesPerBox: r.products?.pieces_per_box ?? null,
     byName: r.created_by ? (names.get(r.created_by) ?? null) : null,
   };
 }
@@ -255,3 +269,30 @@ export const MOVEMENT_LABEL: Record<Movement["kind"], string> = {
   damage: "Marked damaged",
   damage_repaired: "Damaged stock repaired",
 };
+
+/** Short verb describing whether stock came in or was deducted/moved out. */
+export function movementDirectionLabel(kind: Movement["kind"], qtyChange: number): string {
+  switch (kind) {
+    case "receipt":
+    case "import":
+      return "Received";
+    case "slip_finalize":
+      return "Deducted";
+    case "slip_reverse":
+      return "Restored";
+    case "transfer_in":
+      return "Moved in";
+    case "transfer_out":
+      return "Moved out";
+    case "to_display":
+      return "To display";
+    case "from_display":
+      return "Returned";
+    case "damage":
+      return "Damaged";
+    case "damage_repaired":
+      return "Repaired";
+    case "adjustment":
+      return qtyChange >= 0 ? "Added" : "Deducted";
+  }
+}

@@ -56,6 +56,32 @@ export function formatStockQty(qty: number, product: { unit: StockUnit; piecesPe
   return product.unit === "piece" && product.piecesPerBox ? formatBoxes(qty, product.piecesPerBox) : formatQty(qty, product.unit);
 }
 
+/**
+ * Stock history display: prefers boxes over pieces (`0 boxes` instead of `0 pcs`,
+ * whole multiples strictly as `X boxes`), falling back to remainder pieces only
+ * when a partial box exists or box size is unknown.
+ */
+export function formatHistoryQty(qty: number, product: { unit: StockUnit; piecesPerBox: number | null }): string {
+  if (product.unit === "box" || (product.unit === "piece" && product.piecesPerBox)) {
+    const clean = round3(qty);
+    if (clean === 0) return "0 boxes";
+    if (product.unit === "box") return plural(clean, "box", "boxes");
+    const { boxes, loose } = splitBoxes(clean, product.piecesPerBox);
+    if (loose === 0) return plural(boxes, "box", "boxes");
+    if (boxes === 0) return plural(round3(loose), "pc", "pcs");
+    return formatBoxParts(boxes, round3(loose));
+  }
+  return formatQty(qty, product.unit);
+}
+
+/** Computes previous balance, delta, and ending balance from a stock movement row. */
+export function movementBeforeAfter(qtyAfter: number, qtyChange: number): { before: number; change: number; after: number } {
+  const after = round3(qtyAfter);
+  const change = round3(qtyChange);
+  const before = Math.max(0, round3(after - change));
+  return { before, change, after };
+}
+
 /** "1 box = 6 pcs = 15.5 sq ft". */
 export function describeBoxSize(piecesPerBox: number | null, sqftPerBox: number | null): string | null {
   if (!piecesPerBox) return null;
