@@ -532,6 +532,7 @@ export type Database = {
           attachment_removed_at: string | null
           attachment_type: string | null
           cancelled_at: string | null
+          content_fingerprint: string | null
           created_at: string
           created_by: string | null
           customer_name: string | null
@@ -539,7 +540,9 @@ export type Database = {
           finalized_at: string | null
           finalized_by: string | null
           id: string
+          idempotency_key: string | null
           notes: string | null
+          preview_paths: string[]
           rejected_at: string | null
           rejected_by: string | null
           rejected_reason: string | null
@@ -551,6 +554,13 @@ export type Database = {
           status: Database["public"]["Enums"]["slip_status"]
           submitted_at: string | null
           updated_at: string
+          upload_completed_at: string | null
+          upload_error: string | null
+          upload_file_count: number | null
+          upload_registered_at: string | null
+          upload_started_at: string | null
+          upload_status: Database["public"]["Enums"]["slip_upload_status"] | null
+          upload_stored_at: string | null
           vehicle_no: string | null
           version: number
         }
@@ -560,6 +570,7 @@ export type Database = {
           attachment_removed_at?: string | null
           attachment_type?: string | null
           cancelled_at?: string | null
+          content_fingerprint?: string | null
           created_at?: string
           created_by?: string | null
           customer_name?: string | null
@@ -567,7 +578,9 @@ export type Database = {
           finalized_at?: string | null
           finalized_by?: string | null
           id?: string
+          idempotency_key?: string | null
           notes?: string | null
+          preview_paths?: string[]
           rejected_at?: string | null
           rejected_by?: string | null
           rejected_reason?: string | null
@@ -579,6 +592,13 @@ export type Database = {
           status?: Database["public"]["Enums"]["slip_status"]
           submitted_at?: string | null
           updated_at?: string
+          upload_completed_at?: string | null
+          upload_error?: string | null
+          upload_file_count?: number | null
+          upload_registered_at?: string | null
+          upload_started_at?: string | null
+          upload_status?: Database["public"]["Enums"]["slip_upload_status"] | null
+          upload_stored_at?: string | null
           vehicle_no?: string | null
           version?: number
         }
@@ -587,6 +607,7 @@ export type Database = {
           attachment_removed_at?: string | null
           attachment_type?: string | null
           cancelled_at?: string | null
+          content_fingerprint?: string | null
           created_at?: string
           created_by?: string | null
           customer_name?: string | null
@@ -594,7 +615,9 @@ export type Database = {
           finalized_at?: string | null
           finalized_by?: string | null
           id?: string
+          idempotency_key?: string | null
           notes?: string | null
+          preview_paths?: string[]
           rejected_at?: string | null
           rejected_by?: string | null
           rejected_reason?: string | null
@@ -606,6 +629,13 @@ export type Database = {
           status?: Database["public"]["Enums"]["slip_status"]
           submitted_at?: string | null
           updated_at?: string
+          upload_completed_at?: string | null
+          upload_error?: string | null
+          upload_file_count?: number | null
+          upload_registered_at?: string | null
+          upload_started_at?: string | null
+          upload_status?: Database["public"]["Enums"]["slip_upload_status"] | null
+          upload_stored_at?: string | null
           vehicle_no?: string | null
           version?: number
         }
@@ -806,6 +836,88 @@ export type Database = {
           last_no?: number
         }
         Relationships: []
+      }
+      slip_upload_files: {
+        Row: {
+          bytes_uploaded: number
+          checksum_sha256: string
+          created_at: string
+          created_by: string | null
+          error_message: string | null
+          file_index: number
+          file_type: string
+          id: string
+          mime_type: string
+          original_name: string
+          original_size: number
+          preview_path: string | null
+          slip_id: string
+          storage_path: string
+          tus_upload_url: string | null
+          updated_at: string
+          upload_size: number
+          upload_status: Database["public"]["Enums"]["slip_upload_status"]
+          verified_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          bytes_uploaded?: number
+          checksum_sha256: string
+          created_at?: string
+          created_by?: string | null
+          error_message?: string | null
+          file_index: number
+          file_type: string
+          id?: string
+          mime_type: string
+          original_name: string
+          original_size: number
+          preview_path?: string | null
+          slip_id: string
+          storage_path: string
+          tus_upload_url?: string | null
+          updated_at?: string
+          upload_size: number
+          upload_status?: Database["public"]["Enums"]["slip_upload_status"]
+          verified_at?: string | null
+        }
+        Update: {
+          bytes_uploaded?: number
+          checksum_sha256?: string
+          created_at?: string
+          created_by?: string | null
+          error_message?: string | null
+          file_index?: number
+          file_type?: string
+          id?: string
+          mime_type?: string
+          original_name?: string
+          original_size?: number
+          preview_path?: string | null
+          slip_id?: string
+          storage_path?: string
+          tus_upload_url?: string | null
+          updated_at?: string
+          upload_size?: number
+          upload_status?: Database["public"]["Enums"]["slip_upload_status"]
+          verified_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "slip_upload_files_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "slip_upload_files_slip_id_fkey"
+            columns: ["slip_id"]
+            isOneToOne: false
+            referencedRelation: "loading_slips"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       stock: {
         Row: {
@@ -1132,8 +1244,16 @@ export type Database = {
         Args: { p_slip_id: string; p_version: number }
         Returns: Json
       }
+      check_duplicate_slip: {
+        Args: { p_content_fingerprint: string }
+        Returns: Json
+      }
       clear_audit_logs: {
         Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      complete_slip_upload: {
+        Args: { p_idempotency_key?: string; p_slip_id: string }
         Returns: Json
       }
       company_stock_summary: {
@@ -1327,6 +1447,19 @@ export type Database = {
         }
         Returns: Json
       }
+      init_slip_upload: {
+        Args: {
+          p_allow_duplicate?: boolean
+          p_content_fingerprint?: string
+          p_customer_name?: string
+          p_files: Json
+          p_idempotency_key: string
+          p_notes?: string
+          p_slip_id: string
+          p_vehicle_no?: string
+        }
+        Returns: Json
+      }
       is_active_member: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       low_stock_alerts: {
@@ -1380,6 +1513,10 @@ export type Database = {
           total_count: number
         }[]
       }
+      mark_slip_upload_stored: {
+        Args: { p_clear_missing_previews?: boolean; p_slip_id: string }
+        Returns: Json
+      }
       master_delete_impact: {
         Args: { p_id: string; p_type: string }
         Returns: Json
@@ -1426,6 +1563,10 @@ export type Database = {
           p_unit: Database["public"]["Enums"]["stock_unit"]
         }
         Returns: number
+      }
+      reconcile_slip_uploads: {
+        Args: { p_slip_ids?: string[] }
+        Returns: Json
       }
       reject_damage_report: {
         Args: { p_id: number; p_note: string; p_version: number }
@@ -1616,6 +1757,15 @@ export type Database = {
         }
         Returns: Json
       }
+      update_slip_upload_state: {
+        Args: {
+          p_error?: string
+          p_file_updates?: Json
+          p_slip_id: string
+          p_upload_status: Database["public"]["Enums"]["slip_upload_status"]
+        }
+        Returns: Json
+      }
     }
     Enums: {
       app_role: "admin" | "staff"
@@ -1639,6 +1789,16 @@ export type Database = {
         | "rejected"
         | "cancelled"
         | "reversed"
+        | "uploading"
+      slip_upload_status:
+        | "QUEUED"
+        | "UPLOADING"
+        | "STORED"
+        | "REGISTERED"
+        | "COMPLETED"
+        | "FAILED"
+        | "PAUSED"
+        | "NEEDS_ATTENTION"
       stock_unit: "piece" | "sqft" | "box" | "bag"
     }
     CompositeTypes: {
@@ -1789,6 +1949,17 @@ export const Constants = {
         "rejected",
         "cancelled",
         "reversed",
+        "uploading",
+      ],
+      slip_upload_status: [
+        "QUEUED",
+        "UPLOADING",
+        "STORED",
+        "REGISTERED",
+        "COMPLETED",
+        "FAILED",
+        "PAUSED",
+        "NEEDS_ATTENTION",
       ],
       stock_unit: ["piece", "sqft", "box", "bag"],
     },

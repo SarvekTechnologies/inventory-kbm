@@ -11,6 +11,10 @@ interface PhotoPickerProps {
   max: number;
   /** Also accept PDF files. */
   allowPdf?: boolean;
+  /** Override per-file byte limit for images (defaults to 10 MB). */
+  maxImageBytes?: number;
+  /** Override per-file byte limit for PDFs (defaults to 10 MB). */
+  maxPdfBytes?: number;
   onError: (message: string | null) => void;
   idPrefix: string;
 }
@@ -19,13 +23,22 @@ interface PhotoPickerProps {
  * Pick several photos (camera or files), each shown as a small preview
  * that can be removed. Files stay on the device until the form is sent.
  */
-export function PhotoPicker({ files, onChange, max, allowPdf = false, onError, idPrefix }: PhotoPickerProps) {
+export function PhotoPicker({
+  files,
+  onChange,
+  max,
+  allowPdf = false,
+  maxImageBytes = MAX_ATTACHMENT_BYTES,
+  maxPdfBytes = MAX_ATTACHMENT_BYTES,
+  onError,
+  idPrefix,
+}: PhotoPickerProps) {
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   // Preview URLs follow the file list; released when the list changes.
   const previews = useMemo(() => {
     const next = new Map<File, string>();
-    for (const f of files) if (attachmentKind(f.type) === "image") next.set(f, URL.createObjectURL(f));
+    for (const f of files) if (attachmentKind(f.type, f.name) === "image") next.set(f, URL.createObjectURL(f));
     return next;
   }, [files]);
   useEffect(() => () => previews.forEach((url) => URL.revokeObjectURL(url)), [previews]);
@@ -37,9 +50,13 @@ export function PhotoPicker({ files, onChange, max, allowPdf = false, onError, i
     const room = max - files.length;
     const ok: File[] = [];
     for (const f of chosen) {
-      const kind = attachmentKind(f.type);
+      const kind = attachmentKind(f.type, f.name);
       if (!kind || (kind === "pdf" && !allowPdf)) return onError(allowPdf ? "Choose photos (JPG, PNG, WebP) or PDFs." : "Choose photos (JPG, PNG or WebP).");
-      if (f.size > MAX_ATTACHMENT_BYTES) return onError(`${f.name} is larger than 10 MB.`);
+      const limit = kind === "pdf" ? maxPdfBytes : maxImageBytes;
+      if (f.size > limit) {
+        const limitMb = Math.round(limit / (1024 * 1024));
+        return onError(`${f.name} is larger than ${limitMb} MB.`);
+      }
       ok.push(f);
     }
     if (ok.length > room) onError(`You can add at most ${max} files. The first ${Math.max(room, 0)} were added.`);
@@ -115,7 +132,8 @@ export function PhotoPicker({ files, onChange, max, allowPdf = false, onError, i
         </Button>
       </div>
       <p className="text-sm text-muted">
-        {files.length} of {max} added · {allowPdf ? "photos or PDF" : "photos"}, up to 10 MB each.
+        {files.length} of {max} added · {allowPdf ? "photos or PDF" : "photos"}, up to{" "}
+        {Math.round(Math.max(maxImageBytes, allowPdf ? maxPdfBytes : 0) / (1024 * 1024))} MB each.
       </p>
     </div>
   );

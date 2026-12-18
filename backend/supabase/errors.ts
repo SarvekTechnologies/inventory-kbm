@@ -11,7 +11,7 @@ interface DbError {
 
 const CONFLICT = new Set([
   "insufficient-stock", "stale", "already-finalized", "already-reversed", "wrong-status", "unit-locked",
-  "duplicate-in-file", "no-change",
+  "duplicate-in-file", "no-change", "duplicate-slip", "duplicate-slip-id", "storage-unverified",
 ]);
 
 /**

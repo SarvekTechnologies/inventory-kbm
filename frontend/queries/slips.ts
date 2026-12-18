@@ -76,7 +76,7 @@ export function useSlipList(scope: "mine" | "all", status: SlipStatus | "" = "")
     initialPageParam: null as Cursor | null,
     queryFn: async ({ pageParam }) => {
       const supabase = getSupabase();
-      let q = supabase.from("loading_slips").select(SUMMARY_COLUMNS);
+      let q = supabase.from("loading_slips").select(SUMMARY_COLUMNS).neq("status", "uploading");
       if (scope === "mine") {
         const { data } = await supabase.auth.getClaims();
         const uid = data?.claims.sub;
@@ -128,6 +128,7 @@ export interface SlipLine {
 
 export interface SlipFile {
   path: string;
+  previewPath?: string | null;
   type: "image" | "pdf";
 }
 
@@ -155,7 +156,7 @@ export async function fetchSlip(id: string): Promise<SlipDetail | null> {
     await supabase
       .from("loading_slips")
       .select(
-        "id, slip_no, status, source, customer_name, vehicle_no, notes, created_at, created_by, version, attachment_path, attachment_type, extra_attachment_paths, attachment_removed_at, submitted_at, finalized_at, finalized_by, rejected_reason, reversed_reason",
+        "id, slip_no, status, source, customer_name, vehicle_no, notes, created_at, created_by, version, attachment_path, attachment_type, extra_attachment_paths, preview_paths, attachment_removed_at, submitted_at, finalized_at, finalized_by, rejected_reason, reversed_reason",
       )
       .eq("id", id)
       .maybeSingle(),
@@ -193,8 +194,14 @@ export async function fetchSlip(id: string): Promise<SlipDetail | null> {
     attachmentPath: s.attachment_path,
     attachmentType: s.attachment_type === "pdf" ? "pdf" : s.attachment_type === "image" ? "image" : null,
     attachments: [
-      ...(s.attachment_path ? [{ path: s.attachment_path, type: s.attachment_type === "pdf" ? ("pdf" as const) : ("image" as const) }] : []),
-      ...(s.extra_attachment_paths ?? []).map((path) => ({ path, type: /\.pdf$/i.test(path) ? ("pdf" as const) : ("image" as const) })),
+      ...(s.attachment_path
+        ? [{ path: s.attachment_path, previewPath: s.preview_paths?.[0] || null, type: s.attachment_type === "pdf" ? ("pdf" as const) : ("image" as const) }]
+        : []),
+      ...(s.extra_attachment_paths ?? []).map((path, idx) => ({
+        path,
+        previewPath: s.preview_paths?.[idx + 1] || null,
+        type: /\.pdf$/i.test(path) ? ("pdf" as const) : ("image" as const),
+      })),
     ],
     attachmentRemovedAt: s.attachment_removed_at,
     hasAttachment: Boolean(s.attachment_path),

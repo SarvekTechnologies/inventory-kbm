@@ -68,6 +68,9 @@ export function SlipView({ id, area }: { id: string; area: "admin" | "staff" }) 
         <SlipStatusBadge status={s.status} />
       </header>
 
+      {s.status === "uploading" && (
+        <Notice tone="warning">This slip is still uploading. Check the upload status panel above to pause, retry, or track progress.</Notice>
+      )}
       {s.status === "rejected" && s.rejectedReason && <Notice tone="danger">Rejected: {s.rejectedReason}</Notice>}
       {s.status === "reversed" && s.reversedReason && <Notice tone="warning">Undone: {s.reversedReason}</Notice>}
 
@@ -137,12 +140,25 @@ function Info({ slip: s, area }: { slip: SlipDetail; area: "admin" | "staff" }) 
 
 function Attachment({ slip: s }: { slip: SlipDetail }) {
   const files = s.attachments;
-  const urls = useAttachmentUrls(files.map((f) => f.path));
+  const allPaths = [
+    ...files.map((f) => f.path),
+    ...files.map((f) => f.previewPath).filter((p): p is string => Boolean(p)),
+  ];
+  const uniquePaths = [...new Set(allPaths)];
+  const urls = useAttachmentUrls(uniquePaths);
+  const urlFor = (path: string | null | undefined) => {
+    if (!path || !urls.data) return null;
+    const idx = uniquePaths.indexOf(path);
+    return idx >= 0 ? (urls.data[idx] ?? null) : null;
+  };
   const [shown, setShown] = useState(0);
   const [zoomAt, setZoomAt] = useState<number | null>(null);
-  const images = files.flatMap((f, i) => (f.type === "image" && urls.data?.[i] ? [{ index: i, src: urls.data[i]!, alt: `Slip ${s.slipNo}, photo ${i + 1}` }] : []));
+  const images = files.flatMap((f, i) => {
+    const fullUrl = urlFor(f.path);
+    return f.type === "image" && fullUrl ? [{ index: i, src: fullUrl, alt: `Slip ${s.slipNo}, photo ${i + 1}` }] : [];
+  });
   const current = files[shown] ?? files[0];
-  const currentUrl = urls.data?.[shown] ?? null;
+  const currentUrl = urlFor(current?.path);
   return (
     <Card>
       <CardHeader>
@@ -181,9 +197,9 @@ function Attachment({ slip: s }: { slip: SlipDetail }) {
                       aria-current={i === shown ? "true" : undefined}
                       className={i === shown ? "size-16 overflow-hidden rounded-control border-2 border-primary bg-surface-muted" : "size-16 overflow-hidden rounded-control border border-border bg-surface-muted opacity-75 hover:opacity-100"}
                     >
-                      {f.type === "image" && urls.data?.[i] ? (
+                      {f.type === "image" && (urlFor(f.previewPath) ?? urlFor(f.path)) ? (
                         // eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL from a private bucket
-                        <img src={urls.data[i]!} alt="" loading="lazy" decoding="async" className="size-full object-contain" />
+                        <img src={(urlFor(f.previewPath) ?? urlFor(f.path))!} alt="" loading="lazy" decoding="async" className="size-full object-contain" />
                       ) : (
                         <FileText className="m-auto size-6 text-muted" aria-hidden />
                       )}

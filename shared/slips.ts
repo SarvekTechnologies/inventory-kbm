@@ -13,10 +13,11 @@ import { quantityLabel, setupWords, unitSetup, type StockUnit } from "./units";
  * finalized slip). The database functions enforce every transition.
  */
 
-export const SLIP_STATUSES = ["draft", "submitted", "finalized", "rejected", "cancelled", "reversed"] as const;
+export const SLIP_STATUSES = ["uploading", "draft", "submitted", "finalized", "rejected", "cancelled", "reversed"] as const;
 export type SlipStatus = (typeof SLIP_STATUSES)[number];
 
 export const SLIP_STATUS_LABEL: Record<SlipStatus, string> = {
+  uploading: "Uploading",
   draft: "Draft",
   submitted: "Waiting for admin",
   finalized: "Finalized",
@@ -26,6 +27,7 @@ export const SLIP_STATUS_LABEL: Record<SlipStatus, string> = {
 };
 
 export const SLIP_STATUS_TONE: Record<SlipStatus, "neutral" | "info" | "success" | "danger" | "warning"> = {
+  uploading: "info",
   draft: "neutral",
   submitted: "info",
   finalized: "success",
@@ -41,6 +43,10 @@ export const SLIP_PAGE_SIZE = 20;
 
 export const ATTACHMENT_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"] as const;
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+/** Large PDFs and raw camera images up to 50 MB (images are compressed before upload). */
+export const MAX_SLIP_PDF_BYTES = 50 * 1024 * 1024;
+export const MAX_SLIP_IMAGE_RAW_BYTES = 50 * 1024 * 1024;
+export const MAX_SLIP_UPLOAD_IMAGE_BYTES = 10 * 1024 * 1024;
 /** Photos/pages per uploaded slip (the database allows 1 + 9). */
 export const MAX_SLIP_FILES = 10;
 /** Photos per damage report. */
@@ -118,10 +124,27 @@ export function normalizeVehicle(v: string): string {
   return v.trim().replace(/\s+/g, " ").toUpperCase().slice(0, 20);
 }
 
-export function attachmentKind(mime: string): "image" | "pdf" | null {
-  if (mime === "application/pdf") return "pdf";
-  if ((ATTACHMENT_TYPES as readonly string[]).includes(mime)) return "image";
+export function attachmentKind(mime: string, fileName?: string): "image" | "pdf" | null {
+  const m = mime.trim().toLowerCase();
+  if (m === "application/pdf") return "pdf";
+  if (m === "image/jpg" || (ATTACHMENT_TYPES as readonly string[]).includes(m)) return "image";
+  if (!m && fileName) {
+    const ext = fileName.trim().toLowerCase().split(".").pop();
+    if (ext === "pdf") return "pdf";
+    if (ext === "jpg" || ext === "jpeg" || ext === "png" || ext === "webp") return "image";
+  }
   return null;
+}
+
+export function normalizeAttachmentMime(mime: string, fileName?: string): string {
+  const m = mime.trim().toLowerCase();
+  if (m === "image/jpg") return "image/jpeg";
+  if (m) return m;
+  const ext = (fileName ?? "").trim().toLowerCase().split(".").pop();
+  if (ext === "pdf") return "application/pdf";
+  if (ext === "png") return "image/png";
+  if (ext === "webp") return "image/webp";
+  return "image/jpeg";
 }
 
 export interface Shortage {

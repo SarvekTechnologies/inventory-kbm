@@ -8,6 +8,8 @@ import { AuthSync } from "@/frontend/components/layout/auth-sync";
 import { OfflineBanner } from "@/frontend/components/layout/offline-banner";
 import { MobileNav, SideNav } from "@/frontend/components/layout/side-nav";
 import { UserMenu } from "@/frontend/components/layout/user-menu";
+import { SlipUploadBootstrap } from "@/frontend/components/slips/slip-upload-bootstrap";
+import { SlipUploadDock } from "@/frontend/components/slips/slip-upload-panel";
 
 /**
  * Signed-in chrome. The header and navigation render in the static shell;
@@ -32,25 +34,29 @@ export function AppShell({ area, children }: { area: Role; children: ReactNode }
             </Link>
           </div>
           <Suspense fallback={<Skeleton className="h-8 w-28" />}>
-            <SessionUserMenu />
+            <SessionUserMenu area={area} />
           </Suspense>
         </div>
       </header>
       <OfflineBanner />
       <div className="mx-auto flex w-full max-w-7xl flex-1">
         <SideNav area={area} />
-        <main className="flex min-w-0 flex-1 flex-col px-4 py-6 sm:px-6">{children}</main>
+        <main className="flex min-w-0 flex-1 flex-col px-4 py-6 sm:px-6">
+          <SlipUploadDock area={area} />
+          {children}
+        </main>
       </div>
     </div>
   );
 }
 
-async function SessionUserMenu() {
+async function SessionUserMenu({ area }: { area: Role }) {
   const user = await getSessionUser();
   if (!user) return null;
   return (
     <>
       <AuthSync uid={user.uid} />
+      <SlipUploadBootstrap uid={user.uid} displayName={user.displayName} area={area} />
       <UserMenu displayName={user.displayName} role={user.role} />
     </>
   );
