@@ -519,12 +519,12 @@ const RecentActivityGrid = memo(function RecentActivityGrid({
               const spec = { unit: r.unit, piecesPerBox: r.piecesPerBox };
               const { before, change, after } = movementBeforeAfter(r.qtyAfter, r.qtyChange);
               return (
-                <li key={r.id} className="flex items-start justify-between gap-3 py-2 text-sm">
+                <li key={r.id} className="flex flex-col gap-1.5 py-2.5 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                   <div className="min-w-0 flex-1">
-                    <Link href={`/admin/products/${r.productId}`} className="font-medium text-foreground hover:text-primary hover:underline">
+                    <Link href={`/admin/products/${r.productId}`} className="break-words font-medium text-foreground hover:text-primary hover:underline">
                       {r.tileCode}
                     </Link>
-                    <p className="truncate text-xs text-muted">
+                    <p className="text-xs text-muted">
                       {r.companyName} · {r.sizeLabel} · {r.godownName}
                     </p>
                     <p className="text-xs text-muted tabular-nums">
@@ -532,11 +532,11 @@ const RecentActivityGrid = memo(function RecentActivityGrid({
                       {r.createdByName ? ` · ${r.createdByName}` : ""}
                     </p>
                   </div>
-                  <div className="shrink-0 text-right tabular-nums">
-                    <span className="block font-semibold text-success">
+                  <div className="flex flex-wrap items-baseline gap-x-2 tabular-nums sm:shrink-0 sm:block sm:text-right">
+                    <span className="font-semibold text-success sm:block">
                       +{formatHistoryQty(Math.abs(change), spec)}
                     </span>
-                    <span className="block text-xs text-muted">
+                    <span className="text-xs text-muted sm:block">
                       {formatHistoryQty(before, spec)} → {formatHistoryQty(after, spec)}
                     </span>
                   </div>
@@ -565,10 +565,10 @@ const RecentActivityGrid = memo(function RecentActivityGrid({
               const spec = { unit: d.unit, piecesPerBox: d.piecesPerBox };
               const { before, change, after } = movementBeforeAfter(d.qtyAfter, -d.qtyDeducted);
               return (
-                <li key={d.id} className="flex items-start justify-between gap-3 py-2 text-sm">
+                <li key={d.id} className="flex flex-col gap-1.5 py-2.5 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Link href={`/admin/products/${d.productId}`} className="font-medium text-foreground hover:text-primary hover:underline">
+                      <Link href={`/admin/products/${d.productId}`} className="break-words font-medium text-foreground hover:text-primary hover:underline">
                         {d.tileCode}
                       </Link>
                       {d.slipId && d.slipNo && (
@@ -577,7 +577,7 @@ const RecentActivityGrid = memo(function RecentActivityGrid({
                         </Link>
                       )}
                     </div>
-                    <p className="truncate text-xs text-muted">
+                    <p className="text-xs text-muted">
                       {d.companyName} · {d.sizeLabel} · {d.godownName}
                       {d.customerName ? ` · ${d.customerName}` : ""}
                     </p>
@@ -586,11 +586,11 @@ const RecentActivityGrid = memo(function RecentActivityGrid({
                       {d.createdByName ? ` · ${d.createdByName}` : ""}
                     </p>
                   </div>
-                  <div className="shrink-0 text-right tabular-nums">
-                    <span className="block font-semibold text-danger">
+                  <div className="flex flex-wrap items-baseline gap-x-2 tabular-nums sm:shrink-0 sm:block sm:text-right">
+                    <span className="font-semibold text-danger sm:block">
                       −{formatHistoryQty(Math.abs(change), spec)}
                     </span>
-                    <span className="block text-xs text-muted">
+                    <span className="text-xs text-muted sm:block">
                       {formatHistoryQty(before, spec)} → {formatHistoryQty(after, spec)}
                     </span>
                   </div>
@@ -635,21 +635,21 @@ const LowStockPreviewCard = memo(function LowStockPreviewCard({
                   <Link
                     href={`/admin/products/${item.productId}`}
                     className={cn(
-                      "flex items-center justify-between gap-2 rounded-control border p-2.5 text-sm transition-colors hover:border-primary hover:bg-info-soft/20",
+                      "flex flex-col gap-1.5 rounded-control border p-2.5 text-sm transition-colors hover:border-primary hover:bg-info-soft/20 sm:flex-row sm:items-center sm:justify-between sm:gap-2",
                       out ? "border-danger/40 bg-danger-soft/20" : "border-border bg-surface",
                     )}
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold text-foreground">{item.tileCode}</p>
-                      <p className="truncate text-xs text-muted">
+                      <p className="break-words font-semibold text-foreground">{item.tileCode}</p>
+                      <p className="text-xs text-muted">
                         {item.companyName} · {item.sizeLabel}
                       </p>
                     </div>
-                    <div className="shrink-0 text-right tabular-nums">
-                      <span className={cn("block text-sm font-semibold", out ? "text-danger" : "text-warning")}>
+                    <div className="flex flex-wrap items-baseline gap-x-2 tabular-nums sm:shrink-0 sm:block sm:text-right">
+                      <span className={cn("text-sm font-semibold sm:block", out ? "text-danger" : "text-warning")}>
                         {showQty(item.totalQty, item)}
                       </span>
-                      <span className="block text-xs text-muted">
+                      <span className="text-xs text-muted sm:block">
                         alert ≤ {showQty(item.lowStockThreshold, item)}
                       </span>
                     </div>

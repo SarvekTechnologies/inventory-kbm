@@ -256,8 +256,8 @@ export function LowStockTree() {
                                             out ? "border-danger/40 bg-danger-soft/20" : "border-border bg-surface",
                                           )}
                                         >
-                                          <div className="flex items-start justify-between gap-2">
-                                            <span className="min-w-0 truncate text-sm font-semibold text-foreground group-hover:text-primary">
+                                          <div className="flex flex-wrap items-start justify-between gap-2">
+                                            <span className="min-w-0 break-words text-sm font-semibold text-foreground group-hover:text-primary">
                                               {item.tileCode}
                                             </span>
                                             <Badge tone={out ? "danger" : "warning"}>

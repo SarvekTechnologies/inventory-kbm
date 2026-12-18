@@ -183,28 +183,30 @@ function SlipItem({
   return (
     <li>
       <Card className="flex items-center gap-2 p-2 hover:border-primary">
-        <Link href={href} className="flex min-w-0 flex-1 items-center gap-3 rounded-control p-2 focus-visible:outline-2 focus-visible:outline-ring">
-          <FileText className="size-6 shrink-0 text-primary" aria-hidden />
-          <div className="min-w-0 flex-1">
-            <p className="flex flex-wrap items-center gap-2 text-base font-semibold">
-              {s.slipNo}
-              <SlipStatusBadge status={s.status} />
-              {s.hasAttachment && (
-                <span className="inline-flex items-center gap-1 text-xs font-normal text-muted">
-                  <Paperclip className="size-3" aria-hidden /> photo/PDF
-                </span>
-              )}
-            </p>
-            <p className="truncate text-sm text-muted">
-              {fmtDateTime(s.createdAt)}
-              {showCreator && s.createdByName ? ` · ${s.createdByName}` : ""}
-              {s.customerName ? ` · ${s.customerName}` : ""}
-              {s.vehicleNo ? ` · ${s.vehicleNo}` : ""}
-            </p>
+        <Link href={href} className="flex min-w-0 flex-1 items-start gap-3 rounded-control p-2 focus-visible:outline-2 focus-visible:outline-ring sm:items-center">
+          <FileText className="mt-0.5 size-6 shrink-0 text-primary sm:mt-0" aria-hidden />
+          <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="flex flex-wrap items-center gap-2 text-base font-semibold">
+                {s.slipNo}
+                <SlipStatusBadge status={s.status} />
+                {s.hasAttachment && (
+                  <span className="inline-flex items-center gap-1 text-xs font-normal text-muted">
+                    <Paperclip className="size-3" aria-hidden /> photo/PDF
+                  </span>
+                )}
+              </p>
+              <p className="break-words text-sm text-muted">
+                {fmtDateTime(s.createdAt)}
+                {showCreator && s.createdByName ? ` · ${s.createdByName}` : ""}
+                {s.customerName ? ` · ${s.customerName}` : ""}
+                {s.vehicleNo ? ` · ${s.vehicleNo}` : ""}
+              </p>
+            </div>
+            <span className="text-xs text-muted sm:shrink-0 sm:text-sm">
+              {s.lineCount} {s.lineCount === 1 ? "line" : "lines"}
+            </span>
           </div>
-          <span className="shrink-0 text-sm text-muted">
-            {s.lineCount} {s.lineCount === 1 ? "line" : "lines"}
-          </span>
         </Link>
         {onDelete && (
           <Button

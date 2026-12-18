@@ -72,16 +72,20 @@ export function ProductFinder({ onPick, autoFocus }: { onPick: (p: ProductRow) =
               <button
                 type="button"
                 onClick={() => onPick(p)}
-                className="flex w-full items-center gap-3 rounded-control border border-border p-2 text-left hover:border-primary hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-ring"
+                className="flex w-full items-start gap-3 rounded-control border border-border p-2.5 text-left hover:border-primary hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-ring sm:items-center"
               >
-                <ProductThumb src={productImageUrl(p.imagePath)} alt="" className="size-12" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-base font-semibold">{p.tileCode}</span>
-                  <span className="block truncate text-sm text-muted">
-                    {p.companyName} · {p.sizeLabel}
+                <ProductThumb src={productImageUrl(p.imagePath)} alt="" className="size-12 shrink-0" />
+                <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                  <span className="min-w-0 flex-1">
+                    <span className="block break-words text-base leading-snug font-semibold text-foreground">{p.tileCode}</span>
+                    <span className="block text-sm text-muted">
+                      {p.companyName} · {p.sizeLabel}
+                    </span>
+                  </span>
+                  <span className="text-sm font-semibold text-foreground tabular-nums sm:shrink-0 sm:text-right">
+                    {showQty(p.totalQty, p)}
                   </span>
                 </span>
-                <span className="shrink-0 text-sm font-medium tabular-nums">{showQty(p.totalQty, p)}</span>
               </button>
             </li>
           ))}

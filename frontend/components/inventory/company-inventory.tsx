@@ -670,44 +670,52 @@ const ProductItem = memo(function ProductItem({
   return (
     <li>
       <Card className={cn("overflow-hidden", open && "border-primary")}>
-        <div className="flex items-center gap-1 pl-3 hover:bg-surface-muted">
-          <ProductThumb src={productImageUrl(p.imagePath)} alt="" zoomSrc={productImageUrl(p.imagePath, "full")} zoomCaption={p.tileCode} />
+        <div className="flex items-start gap-2.5 pl-3 pr-2 py-2.5 hover:bg-surface-muted sm:items-center sm:py-1">
+          <ProductThumb
+            src={productImageUrl(p.imagePath)}
+            alt=""
+            zoomSrc={productImageUrl(p.imagePath, "full")}
+            zoomCaption={p.tileCode}
+            className="mt-0.5 shrink-0 sm:mt-0"
+          />
           <button
             type="button"
             onClick={() => onToggle(p.id)}
             aria-expanded={open}
-            className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left focus-visible:outline-2 focus-visible:outline-ring"
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-control p-1 text-left focus-visible:outline-2 focus-visible:outline-ring sm:gap-3 sm:p-3"
           >
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-lg font-semibold">{p.tileCode}</p>
-              <p className="truncate text-sm text-muted">
-                {showCompany ? `${p.companyName} · ` : ""}
-                {p.sizeLabel}
-                {p.categoryName ? ` · ${p.categoryName}` : ""}
-              </p>
-            </div>
-            <div className="flex shrink-0 flex-col items-end gap-1">
-              <span className="text-base font-semibold tabular-nums">
-                {showQty(effectiveQty, p)}
-                {godownName ? <span className="ml-1 text-xs font-normal text-muted">in {godownName}</span> : null}
-              </span>
-              {p.unit === "piece" && p.piecesPerBox ? (
-                <span className="text-xs text-muted tabular-nums">{formatQty(effectiveQty, "piece")}</span>
-              ) : null}
-              {godownId && p.totalQty !== effectiveQty && (
-                <span className="text-xs text-muted tabular-nums">All godowns: {showQty(p.totalQty, p)}</span>
-              )}
-              {!godownId && p.displayTotal > 0 && (
-                <span className="text-xs text-muted tabular-nums">+ {showQty(p.displayTotal, p)} on display</span>
-              )}
-              {effectiveDamaged > 0 && (
-                <span className="text-xs font-medium text-danger tabular-nums">{showQty(effectiveDamaged, p)} damaged</span>
-              )}
-              {p.isLowStock && (
-                <Badge tone="warning">
-                  <AlertTriangle className="size-3" aria-hidden /> Low stock
-                </Badge>
-              )}
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-base leading-snug font-semibold text-foreground sm:text-lg">{p.tileCode}</p>
+                <p className="text-xs text-muted sm:text-sm">
+                  {showCompany ? `${p.companyName} · ` : ""}
+                  {p.sizeLabel}
+                  {p.categoryName ? ` · ${p.categoryName}` : ""}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 sm:shrink-0 sm:flex-col sm:items-end sm:gap-1">
+                <span className="text-sm font-semibold text-foreground tabular-nums sm:text-base">
+                  {showQty(effectiveQty, p)}
+                  {godownName ? <span className="ml-1 text-xs font-normal text-muted">in {godownName}</span> : null}
+                </span>
+                {p.unit === "piece" && p.piecesPerBox ? (
+                  <span className="text-xs text-muted tabular-nums">{formatQty(effectiveQty, "piece")}</span>
+                ) : null}
+                {godownId && p.totalQty !== effectiveQty && (
+                  <span className="text-xs text-muted tabular-nums">All godowns: {showQty(p.totalQty, p)}</span>
+                )}
+                {!godownId && p.displayTotal > 0 && (
+                  <span className="text-xs text-muted tabular-nums">+ {showQty(p.displayTotal, p)} on display</span>
+                )}
+                {effectiveDamaged > 0 && (
+                  <span className="text-xs font-medium text-danger tabular-nums">{showQty(effectiveDamaged, p)} damaged</span>
+                )}
+                {p.isLowStock && (
+                  <Badge tone="warning">
+                    <AlertTriangle className="size-3" aria-hidden /> Low stock
+                  </Badge>
+                )}
+              </div>
             </div>
             <ChevronDown className={cn("size-5 shrink-0 text-muted transition-transform", open && "rotate-180")} aria-hidden />
           </button>
